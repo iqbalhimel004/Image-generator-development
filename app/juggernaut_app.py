@@ -2652,6 +2652,30 @@ def web():
             raise gr.Error("ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।")
         return background, mask
 
+    INPAINT_EDITOR_MAX_SIDE = 1536
+
+    def _shrink_for_editor(img):
+        img = img.convert("RGB")
+        if max(img.size) > INPAINT_EDITOR_MAX_SIDE:
+            img = img.copy()
+            img.thumbnail(
+                (INPAINT_EDITOR_MAX_SIDE, INPAINT_EDITOR_MAX_SIDE),
+                Image.Resampling.LANCZOS,
+            )
+        return img
+
+    def shrink_editor_value(editor_value):
+        """On upload/paste: downscale huge phone photos so the canvas stays
+        light and the later submit payload (image + mask layers) is small."""
+        if not isinstance(editor_value, dict) or editor_value.get("background") is None:
+            return gr.skip()
+        bg = editor_value["background"]
+        if max(bg.size) <= INPAINT_EDITOR_MAX_SIDE:
+            return gr.skip()
+        small = _shrink_for_editor(bg)
+        print(f"JUGGERNAUT_INPAINT editor image shrunk {bg.size} -> {small.size}", flush=True)
+        return {"background": small, "layers": [], "composite": small}
+
     def send_original_to_inpaint(file_value):
         path = None
         if isinstance(file_value, str):
@@ -2662,7 +2686,7 @@ def web():
             path = getattr(file_value, "name", None) or getattr(file_value, "path", None)
         if not path:
             raise gr.Error("আগে উপরের গ্যালারিতে একটা ছবিতে ক্লিক করে নির্বাচন করুন।")
-        img = Image.open(path).convert("RGB")
+        img = _shrink_for_editor(Image.open(path))
         return {"background": img, "layers": [], "composite": img}
 
     def inpaint_stream(
@@ -2690,6 +2714,11 @@ def web():
         import time as _ip_time
 
         started = _ip_time.monotonic()
+
+        def _out(g, i, p, result=None):
+            # main gallery, settings text, main progress, local progress, local result
+            return (g, i, p, p, result if result is not None else gr.skip())
+
         background, mask = _mask_from_editor(editor_value)
 
         if not (inpaint_prompt or "").strip():
@@ -2710,7 +2739,7 @@ def web():
         eff_negative = (inpaint_negative or "").strip()
         info = ""
         if bool(auto_translate) and (_has_bn(eff_prompt) or _has_bn(eff_negative)):
-            yield (
+            yield _out(
                 gr.skip(),
                 "Translating Bengali prompt...",
                 progress_html(1, count, 0, "Bangla → English"),
@@ -2738,7 +2767,7 @@ def web():
             f"{eff_prompt}"
             + (f"\n\nInpaint Negative Prompt:\n{eff_negative}" if eff_negative else "")
         )
-        yield (gr.skip(), info, progress_html(1, count, 0, "Preparing"))
+        yield _out(gr.skip(), info, progress_html(1, count, 0, "Preparing"))
 
         # ---- encode inputs once ----
         img_buf = io.BytesIO()
@@ -2796,7 +2825,7 @@ def web():
                 if kind == "done":
                     payload = event[3]
                     break
-                yield (
+                yield _out(
                     gr.skip(),
                     info,
                     progress_html(index + 1, count, percent, stage),
@@ -2831,10 +2860,11 @@ def web():
                     f"Inpaint | Seed: {used_seed} | {model_choice} | {out_w}x{out_h} | {times[-1]:.1f}s",
                 )
             )
-            yield (
+            yield _out(
                 gallery_items,
                 info,
                 progress_html(index + 1, count, 100, "Complete"),
+                original_path,
             )
 
         total = _ip_time.monotonic() - started
@@ -2846,7 +2876,7 @@ def web():
             + (f" | Refine: {float(inpaint_refine_strength):.2f}" if inpaint_refine else "")
             + f"\nImage Times: {', '.join(f'{t:.1f}s' for t in times)} | Total elapsed: {total:.1f}s"
         )
-        yield (gallery_items, info, progress_html(count, count, 100, "Complete"))
+        yield _out(gallery_items, info, progress_html(count, count, 100, "Complete"), download_paths[-1])
 
     def generate_stream(
         prompt,
@@ -4827,10 +4857,29 @@ def web():
                         variant="primary",
                         elem_id="inpaint_button",
                     )
+                    inpaint_progress = gr.HTML(
+                        value="",
+                        elem_id="inpaint_progress",
+                    )
+                    inpaint_result = gr.Image(
+                        label="Inpaint result (latest) — সব ফল উপরের Generated Images-এও",
+                        type="filepath",
+                        interactive=False,
+                        height=420,
+                        elem_id="inpaint_result",
+                    )
 
         send_to_inpaint.click(
             fn=send_original_to_inpaint,
             inputs=original_file,
+            outputs=inpaint_editor,
+            queue=False,
+        )
+
+        # Shrink big uploads/pastes right away (mobile photos are 3000-4000 px).
+        inpaint_editor.upload(
+            fn=shrink_editor_value,
+            inputs=inpaint_editor,
             outputs=inpaint_editor,
             queue=False,
         )
@@ -4860,6 +4909,8 @@ def web():
                 gallery,
                 generation_info,
                 progress_display,
+                inpaint_progress,
+                inpaint_result,
             ],
             concurrency_limit=1,
             show_progress="minimal",

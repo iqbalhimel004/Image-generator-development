@@ -1,4 +1,15 @@
-# JOB 30: [B] read app logs around inpaint attempts (read-only). A untouched.
+# JOB 31: [B] golden backup -> deploy (inpaint: shrink uploads, local progress/result) -> stop stale containers. A untouched.
 set -u
 export MODAL_PROFILE=account-b
-timeout 45 modal app logs juggernaut-ragnarok-web 2>&1 | grep -vE "^\s*$" | grep -iE -B3 -A25 "Traceback|Error|inpaint|ImageEditor|predict" | tail -150 || true
+STAMP=$(date -u +%Y-%m-%d_%H-%M-%S)
+mkdir -p /tmp/golden/stable-$STAMP
+python3 tools/volsync.py download juggernaut-models /juggernaut_app.py /tmp/golden/stable-$STAMP | tail -1
+echo "Golden $STAMP — inpaint v1 (before upload shrink + local result). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
+python3 tools/volsync.py upload juggernaut-backups /tmp/golden/stable-$STAMP /golden/stable-$STAMP | tail -2
+python3 -m py_compile app/juggernaut_app.py && echo "syntax OK"
+modal deploy app/juggernaut_app.py 2>&1 | tail -4
+modal volume put juggernaut-models app/juggernaut_app.py /juggernaut_app.py --force 2>&1 | tail -1
+for cid in $(modal container list --json 2>/dev/null | python3 -c "import json,sys; [print(c.get('Container ID') or c.get('container_id')) for c in json.load(sys.stdin) if 'juggernaut' in json.dumps(c)]"); do
+  echo "stopping $cid"; modal container stop --yes "$cid" 2>&1 | tail -1
+done
+echo done
