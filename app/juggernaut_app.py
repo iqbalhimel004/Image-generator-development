@@ -2639,15 +2639,37 @@ def web():
             raise gr.Error("Inpaint-এ আগে একটা ছবি দিন (upload বা গ্যালারি থেকে পাঠান)।")
         background = background.convert("RGB")
         mask = Image.new("L", background.size, 0)
+        layer_count = 0
         for layer in editor_value.get("layers") or []:
             if layer is None:
                 continue
+            layer_count += 1
             layer = layer.convert("RGBA")
             if layer.size != background.size:
                 layer = layer.resize(background.size, Image.Resampling.NEAREST)
             alpha = layer.split()[-1]
             mask = ImageChops.lighter(mask, alpha)
         mask = mask.point(lambda v: 255 if v > 32 else 0)
+
+        # Fallback: some clients deliver strokes only in the composite.
+        # Anything painted differs from the background -> mask.
+        composite = editor_value.get("composite")
+        if mask.getbbox() is None and composite is not None:
+            composite = composite.convert("RGB")
+            if composite.size != background.size:
+                composite = composite.resize(background.size, Image.Resampling.NEAREST)
+            diff = ImageChops.difference(composite, background).convert("L")
+            mask = diff.point(lambda v: 255 if v > 24 else 0)
+            print(
+                "JUGGERNAUT_INPAINT mask from composite diff "
+                f"(layers={layer_count}) bbox={mask.getbbox()}",
+                flush=True,
+            )
+        else:
+            print(
+                f"JUGGERNAUT_INPAINT mask from layers={layer_count} bbox={mask.getbbox()}",
+                flush=True,
+            )
         if mask.getbbox() is None:
             raise gr.Error("ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।")
         return background, mask
