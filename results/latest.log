@@ -1,70 +1,26 @@
-### run 34961018891 · Tue Sep 15 11:01:28 UTC 2026 · # JOB 16: [B] golden backups, deploy "Ultra Realistic" preset version (VAE toggle hidden), bench ADetailer 0.35 + p3 ultra. A untouched.
-downloaded 1 files from juggernaut-models:/juggernaut_app.py
-uploaded /tmp/golden/stable-2026-09-15_11-01-29 -> juggernaut-backups:/golden/stable-2026-09-15_11-01-29
-  FILE           142  golden/stable-2026-09-15_11-01-29/RESTORE_POINT.txt
-  FILE        110060  golden/stable-2026-09-15_11-01-29/juggernaut_app.py
-syntax OK
-✓ App deployed in 1.522s! 🎉
-
-View Deployment: 
-https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
-✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
-=== stop stale containers ===
-=== bench: ultra + detailer 0.35 ===
-    82% Face Detailer
-    88% Face Detailer complete
-    89% Hand Detailer
-    94% Hand Detailer complete
-    95% Upscaling 1.5x
-    98% Upscale complete
-    98% Hires refine 0.30
-    99% Preparing PNG
-   100% Complete
-   done 1248x1824 seed=20260915 in 168.4s
-
-=== [ultra] p2_ultra_det35 seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
-     1% Preparing GPU
-     1% Prompt analyzed
-    82% Face Detailer
-    88% Face Detailer complete
-    89% Hand Detailer
-    94% Hand Detailer complete
-    95% Upscaling 1.5x
-    98% Upscale complete
-    98% Hires refine 0.30
-    99% Preparing PNG
-   100% Complete
-   done 1248x1824 seed=777 in 44.8s
-
-=== [ultra] p3_ultra seed=4242 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
-     1% Preparing GPU
-     1% Prompt analyzed
-    82% Face Detailer
-    88% Face Detailer complete
-    89% Hand Detailer
-    94% Hand Detailer complete
-    95% Upscaling 1.5x
-    98% Upscale complete
-    98% Hires refine 0.30
-    99% Preparing PNG
-   100% Complete
-   done 1248x1824 seed=4242 in 43.4s
-
-INDEX: [{"name": "p1_ultra_det35", "size": [1248, 1824], "seconds": 168.4}, {"name": "p2_ultra_det35", "size": [1248, 1824], "seconds": 44.8}, {"name": "p3_ultra", "size": [1248, 1824], "seconds": 43.4}]
-
-real	4m17.284s
-user	0m0.932s
-sys	0m0.105s
-  FILE        145023  outputs/realism_bench/04_ultra/p3_ultra.jpg
-  FILE       3197135  outputs/realism_bench/04_ultra/p3_ultra.png
-total 432
-drwxr-xr-x 2 runner runner   4096 Sep 15 11:06 .
-drwxr-xr-x 6 runner runner   4096 Sep 15 11:01 ..
--rw-r--r-- 1 runner runner   2759 Sep 15 11:06 index.json
--rw-r--r-- 1 runner runner 129996 Sep 15 11:04 p1_ultra_det35.jpg
--rw-r--r-- 1 runner runner 151406 Sep 15 11:05 p2_ultra_det35.jpg
--rw-r--r-- 1 runner runner 145023 Sep 15 11:06 p3_ultra.jpg
-=== translator/worker logs (VAE loaded? refine?) ===
-JUGGERNAUT_REFINE size=1248x1824 strength=0.30 steps=12 scheduler_steps=40
-JUGGERNAUT_REFINE size=1248x1824 strength=0.30 steps=12 scheduler_steps=40
+### run 34961739601 · Tue Sep 15 11:09:28 UTC 2026 · # JOB 17: [B] final golden backup of the deployed realism version + status. Read-only otherwise. A untouched.
+uploaded /tmp/golden/stable-2026-09-15_11-09-28 -> juggernaut-backups:/golden/stable-2026-09-15_11-09-28
+  FILE           356  golden/stable-2026-09-15_11-09-28/RESTORE_POINT.txt
+  FILE        111048  golden/stable-2026-09-15_11-09-28/juggernaut_app.py
+=== golden snapshots in B ===
+FILE           356  golden/stable-2026-09-15_11-09-28/RESTORE_POINT.txt
+FILE           142  golden/stable-2026-09-15_11-01-29/RESTORE_POINT.txt
+FILE           116  golden/stable-2026-09-15_10-48-45/RESTORE_POINT.txt
+FILE           115  golden/stable-2026-09-15_10-35-12/RESTORE_POINT.txt
+FILE           316  golden/stable-2026-09-15_08-39-23/RESTORE_POINT.txt
+FILE          2899  golden/stable-2026-09-10_15-55-46/RESTORE_POINT.txt
+FILE           942  golden/stable-2026-09-10_17-26-59/RESTORE_POINT.txt
+FILE           653  golden/stable-2026-09-10_18-05-14/RESTORE_POINT.txt
+FILE           934  golden/stable-2026-09-11_08-22-00/RESTORE_POINT.txt
+=== apps ===
+│ ap-8OVbmbQhTOfWP5uW6giLRa │ gemini-prob… │ stopped  │ 0     │ 2026-09-15   │ 2
+│                           │              │          │       │ 09:46 UTC    │ 0
+│ ap-jbpDIFVV9xrmUekCymk4y6 │ gemini-prob… │ stopped  │ 0     │ 2026-09-15   │ 2
+│                           │              │          │       │ 09:43 UTC    │ 0
+└───────────────────────────┴──────────────┴──────────┴───────┴──────────────┴──
+=== containers ===
+│                               │                           │                  │
+│ ta-01M2JBNTM4FADVCNSV6MX3HT4R │ ap-L4Dce4S9kDiU4mEKgzaygb │ juggernaut-ragn… │
+│                               │                           │                  │
+└───────────────────────────────┴───────────────────────────┴──────────────────┴
 ### exit=0
