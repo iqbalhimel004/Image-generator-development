@@ -1,0 +1,4 @@
+### run 34954068916 · Tue Sep 15 09:43:36 UTC 2026 · # JOB 10: [B] probe Gemini with the NEW key only (no deploy). A untouched.
+=== quick probe of the fixed model names ===
+    return self.do_open(http.client.HTTPSConnection, req,
+### exit=0
