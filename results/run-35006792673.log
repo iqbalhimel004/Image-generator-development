@@ -1,0 +1,73 @@
+### run 35006792673 · Tue Sep 15 18:20:06 UTC 2026 · # JOB 34: [B] UI-path inpaint test via gradio_client (with exception reporting). No deploy. A untouched.
+ok
+     - [Html] value_53: str 
+     - [Html] value_88: str 
+     - [Image] inpaint_result_latest__সব_ফল_উপরর_generated_imagesএও: dict(path: str | None (Path to a local file), url: str | None (Publicly available url or base64 encoded image), size: int | None (Size of image in bytes), orig_name: str | None (Original filename), mime_type: str | None (mime type of image), is_stream: bool (Can always be set to False), meta: dict(str, Any)) 
+
+ - predict(api_name="/selected_original_download_both") -> (download_selected_original_png, original)
+    Parameters:
+     - None
+    Returns:
+     - [Downloadbutton] download_selected_original_png: filepath 
+     - [File] original: filepath 
+
+ - predict(prompt, negative_prompt, mode, gpu_choice, sampler, auto_translate, width, height, main_steps, cfg, upscale_factor, detail_steps, seed, image_count, face_detailer, face_prompt, face_confidence, hand_detailer, hand_prompt, hand_confidence, detail_strength, hires_refine, refine_strength, refine_steps, realism_preset, use_fixed_vae, model_choice, api_name="/generate_stream") -> (generated_images, used_seeds__actual_settings, value_53)
+    Parameters:
+     - [Textbox] prompt: str (required)  
+     - [Textbox] negative_prompt: str (not required, defaults to:   )  
+     - [Radio] mode: Literal['Fast', 'Highest Quality', 'Ultra Realistic'] (not required, defaults to:   Fast)  
+     - [Dropdown] gpu_choice: Literal['L4 | 24 GB | $0.80/h', 'A10 | 24 GB | $1.10/h', 'L40S | 48 GB | $1.95/h', 'A100 40 GB | $2.10/h', 'A100 80 GB | $2.50/h', 'RTX PRO 6000 | 96 GB | $3.03/h', 'H100 SXM5 | 80 GB | $3.95/h', 'H200 SXM | 141 GB | $4.54/h', 'B200 | 192 GB | $6.25/h', 'T4 | 16 GB | $0.59/h | low VRAM'] (not required, defaults to:   L4 | 24 GB | $0.80/h)  
+     - [Dropdown] sampler: Literal['DPM++ 2M SDE Karras', 'DPM++ 2M Karras', 'DPM++ 2M SDE', 'DPM++ 2M', 'Euler', 'Euler a'] (not required, defaults to:   DPM++ 2M SDE Karras)  
+     - [Checkbox] auto_translate: bool (not required, defaults to:   True)  
+     - [Number] width: int (not required, defaults to:   768)  
+     - [Number] height: int (not required, defaults to:   1024)  
+     - [Number] main_steps: int (not required, defaults to:   20)  
+     - [Number] cfg: float (not required, defaults to:   3.5)  
+     - [Number] upscale_factor: float (not required, defaults to:   1.0)  
+     - [Number] detail_steps: int (not required, defaults to:   8)  
+     - [Number] seed: int (not required, defaults to:   -1)  
+     - [Slider] image_count: float (not required, defaults to:   2)  
+     - [Checkbox] face_detailer: bool (not required, defaults to:   True)  
+     - [Textbox] face_prompt: str (not required, defaults to:   realistic youthful adult face, neutral natural skin tone, fine pores, subtle skin microtexture, realistic eyes, natural lips, minimal makeup, true-to-life photography)  
+     - [Slider] face_confidence: float (not required, defaults to:   0.3)  
+     - [Checkbox] hand_detailer: bool (not required, defaults to:   False)  
+     - [Textbox] hand_prompt: str (not required, defaults to:   realistic human hands, five natural fingers, correct hand anatomy, natural skin texture)  
+     - [Slider] hand_confidence: float (not required, defaults to:   0.3)  
+     - [Slider] detail_strength: float (not required, defaults to:   0.2)  
+     - [Checkbox] hires_refine: bool (not required, defaults to:   False)  
+     - [Slider] refine_strength: float (not required, defaults to:   0.3)  
+     - [Slider] refine_steps: float (not required, defaults to:   12)  
+     - [Checkbox] realism_preset: bool (not required, defaults to:   False)  
+     - [Checkbox] use_fixed_vae: bool (not required, defaults to:   False)  
+     - [Dropdown] model_choice: Literal['Juggernaut XL Ragnarok', 'RealVisXL V5.0', 'CyberRealistic XL v10'] (not required, defaults to:   Juggernaut XL Ragnarok)  
+    Returns:
+     - [Gallery] generated_images: list[dict(image: dict(path: str | None (Path to a local file), url: str | None (Publicly available url or base64 encoded image), size: int | None (Size of image in bytes), orig_name: str | None (Original filename), mime_type: str | None (mime type of image), is_stream: bool (Can always be set to False), meta: dict(str, Any)), caption: str | None) | dict(video: filepath, caption: str | None)] 
+     - [Textbox] used_seeds__actual_settings: str 
+     - [Html] value_53: str 
+
+api endpoints: ['/apply_preset', '/apply_aspect_shortcut', '/swap_width_height', '/reset_aspect_shortcut', '/reset_aspect_shortcut_1', '/reset_aspect_shortcut_2', '/toggle_face_detailer_controls', '/toggle_hand_detailer_controls']
+=== layers_mask: done in 31.1s result=/tmp/gradio/ee58cabebaeeab059a643fe7caff29dba3a5367d75e603268618555568f13255/inpaint_seed-777_3000x4380.png
+   result size (3000, 4380)
+=== composite_only: done in 166.0s result=/tmp/gradio/cdea58ebcac73fa6019a13eff1ed67e5d5e51e3f48d9c801318634240679406e/inpaint_seed-777_3000x4380.png
+   result size (3000, 4380)
+
+real	3m28.810s
+user	0m3.418s
+sys	0m0.361s
+total 348
+drwxr-xr-x 2 runner runner   4096 Sep 15 18:23 .
+drwxr-xr-x 9 runner runner   4096 Sep 15 18:20 ..
+-rw-r--r-- 1 runner runner 173191 Sep 15 18:23 composite_only.jpg
+-rw-r--r-- 1 runner runner 171901 Sep 15 18:20 layers_mask.jpg
+=== logs ===
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=1720x2452 work=864x1224 strength=0.85 blur=12.0 pad=64 steps=30 cfg=4
+JUGGERNAUT_INPAINT mask from layers=1 bbox=(750, 1971, 2341, 4293)
+Traceback (most recent call last):
+    raise RuntimeError('Event loop is closed')
+RuntimeError: Event loop is closed
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=1719x2450 work=856x1224 strength=0.85 blur=12.0 pad=64 steps=30 cfg=4
+JUGGERNAUT_INPAINT mask from layers=1 bbox=(750, 1971, 2341, 4293)
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=1719x2450 work=856x1224 strength=0.85 blur=12.0 pad=64 steps=30 cfg=4
+JUGGERNAUT_INPAINT mask from composite diff (layers=0) bbox=(750, 1970, 2342, 4294)
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=1720x2452 work=864x1224 strength=0.85 blur=12.0 pad=64 steps=30 cfg=4
+### exit=0

@@ -1,7 +1,5 @@
-### run 35006061905 · Tue Sep 15 18:13:02 UTC 2026 · # JOB 33: [B] UI-path inpaint test via gradio_client (basic-auth headers). No deploy. A untouched.
+### run 35006792673 · Tue Sep 15 18:20:06 UTC 2026 · # JOB 34: [B] UI-path inpaint test via gradio_client (with exception reporting). No deploy. A untouched.
 ok
-     - [Gallery] generated_images: list[dict(image: dict(path: str | None (Path to a local file), url: str | None (Publicly available url or base64 encoded image), size: int | None (Size of image in bytes), orig_name: str | None (Original filename), mime_type: str | None (mime type of image), is_stream: bool (Can always be set to False), meta: dict(str, Any)), caption: str | None) | dict(video: filepath, caption: str | None)] 
-     - [Textbox] used_seeds__actual_settings: str 
      - [Html] value_53: str 
      - [Html] value_88: str 
      - [Image] inpaint_result_latest__সব_ফল_উপরর_generated_imagesএও: dict(path: str | None (Path to a local file), url: str | None (Publicly available url or base64 encoded image), size: int | None (Size of image in bytes), orig_name: str | None (Original filename), mime_type: str | None (mime type of image), is_stream: bool (Can always be set to False), meta: dict(str, Any)) 
@@ -48,21 +46,28 @@ ok
      - [Html] value_53: str 
 
 api endpoints: ['/apply_preset', '/apply_aspect_shortcut', '/swap_width_height', '/reset_aspect_shortcut', '/reset_aspect_shortcut_1', '/reset_aspect_shortcut_2', '/toggle_face_detailer_controls', '/toggle_hand_detailer_controls']
-=== layers_mask: done in 0.0s result=None
-=== composite_only: done in 0.0s result=None
+=== layers_mask: done in 31.1s result=/tmp/gradio/ee58cabebaeeab059a643fe7caff29dba3a5367d75e603268618555568f13255/inpaint_seed-777_3000x4380.png
+   result size (3000, 4380)
+=== composite_only: done in 166.0s result=/tmp/gradio/cdea58ebcac73fa6019a13eff1ed67e5d5e51e3f48d9c801318634240679406e/inpaint_seed-777_3000x4380.png
+   result size (3000, 4380)
 
-real	0m11.617s
-user	0m1.511s
-sys	0m0.095s
-total 8
-drwxr-xr-x 2 runner runner 4096 Sep 15 18:13 .
-drwxr-xr-x 9 runner runner 4096 Sep 15 18:13 ..
+real	3m28.810s
+user	0m3.418s
+sys	0m0.361s
+total 348
+drwxr-xr-x 2 runner runner   4096 Sep 15 18:23 .
+drwxr-xr-x 9 runner runner   4096 Sep 15 18:20 ..
+-rw-r--r-- 1 runner runner 173191 Sep 15 18:23 composite_only.jpg
+-rw-r--r-- 1 runner runner 171901 Sep 15 18:20 layers_mask.jpg
 === logs ===
-JUGGERNAUT_INPAINT editor image shrunk (3000, 4380) -> (1052, 1536)
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=1720x2452 work=864x1224 strength=0.85 blur=12.0 pad=64 steps=30 cfg=4
+JUGGERNAUT_INPAINT mask from layers=1 bbox=(750, 1971, 2341, 4293)
 Traceback (most recent call last):
-    raise gr.Error("ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।")
-gradio.exceptions.Error: 'ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।'
-Traceback (most recent call last):
-    raise gr.Error("ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।")
-gradio.exceptions.Error: 'ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।'
+    raise RuntimeError('Event loop is closed')
+RuntimeError: Event loop is closed
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=1719x2450 work=856x1224 strength=0.85 blur=12.0 pad=64 steps=30 cfg=4
+JUGGERNAUT_INPAINT mask from layers=1 bbox=(750, 1971, 2341, 4293)
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=1719x2450 work=856x1224 strength=0.85 blur=12.0 pad=64 steps=30 cfg=4
+JUGGERNAUT_INPAINT mask from composite diff (layers=0) bbox=(750, 1970, 2342, 4294)
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=1720x2452 work=864x1224 strength=0.85 blur=12.0 pad=64 steps=30 cfg=4
 ### exit=0
