@@ -1,12 +1,69 @@
-### run 35003667440 · Tue Sep 15 17:49:48 UTC 2026 · # JOB 31: [B] golden backup -> deploy (inpaint: shrink uploads, local progress/result) -> stop stale containers. A untouched.
+### run 35005021391 · Tue Sep 15 18:03:06 UTC 2026 · # JOB 32: [B] golden backup -> deploy (mask fallback via composite diff) -> stop containers -> UI-path inpaint test via gradio_client. A untouched.
 downloaded 1 files from juggernaut-models:/juggernaut_app.py
-  FILE           122  golden/stable-2026-09-15_17-49-48/RESTORE_POINT.txt
-  FILE        154489  golden/stable-2026-09-15_17-49-48/juggernaut_app.py
+  FILE           136  golden/stable-2026-09-15_18-03-09/RESTORE_POINT.txt
+  FILE        156598  golden/stable-2026-09-15_18-03-09/juggernaut_app.py
 syntax OK
-✓ App deployed in 2.866s! 🎉
+✓ App deployed in 6.549s! 🎉
 
 View Deployment: 
 https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
 ✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
-done
+=== fetch test image ===
+ok
+=== UI-path inpaint test ===
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/runner/work/Image-generator-development/Image-generator-development/tools/inpaint_ui_test.py", line 21, in <module>
+    client = Client(url, auth=(user, pw), verbose=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/gradio_client/client.py", line 168, in __init__
+    self._login(auth)
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/gradio_client/client.py", line 918, in _login
+    resp = httpx.post(
+           ^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/httpx/_api.py", line 304, in post
+    return request(
+           ^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/httpx/_api.py", line 109, in request
+    return client.request(
+           ^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/httpx/_client.py", line 825, in request
+    return self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/httpx/_client.py", line 914, in send
+    response = self._send_handling_auth(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/httpx/_client.py", line 942, in _send_handling_auth
+    response = self._send_handling_redirects(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/httpx/_client.py", line 979, in _send_handling_redirects
+    response = self._send_single_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/httpx/_client.py", line 1014, in _send_single_request
+    response = transport.handle_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/httpx/_transports/default.py", line 249, in handle_request
+    with map_httpcore_exceptions():
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/httpx/_transports/default.py", line 118, in map_httpcore_exceptions
+    raise mapped_exc(message) from exc
+httpx.ReadTimeout: The read operation timed out
+
+real	0m6.533s
+user	0m1.145s
+sys	0m0.066s
+total 8
+drwxr-xr-x 2 runner runner 4096 Sep 15 18:03 .
+drwxr-xr-x 9 runner runner 4096 Sep 15 18:03 ..
+=== logs ===
+JUGGERNAUT_INPAINT editor image shrunk (3000, 4380) -> (1052, 1536)
+Traceback (most recent call last):
+    raise gr.Error("ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।")
+gradio.exceptions.Error: 'ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।'
+Traceback (most recent call last):
+    raise gr.Error("ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।")
+gradio.exceptions.Error: 'ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।'
 ### exit=0
