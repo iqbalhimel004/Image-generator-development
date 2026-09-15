@@ -2511,8 +2511,8 @@ def web():
         def _apply_realism_preset(pos_text, neg_text):
             if not realism_preset:
                 return pos_text, neg_text
-            pos_text = (pos_text or "").strip()
-            neg_text = (neg_text or "").strip()
+            pos_text = (pos_text or "").strip().rstrip(" .,;")
+            neg_text = (neg_text or "").strip().rstrip(" .,;")
             if REALISM_POS.split(",")[0] not in pos_text:
                 pos_text = (
                     f"{pos_text}, {REALISM_POS}" if pos_text else REALISM_POS
