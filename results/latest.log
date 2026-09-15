@@ -1,12 +1,14 @@
-### run 34975923614 · Tue Sep 15 13:35:14 UTC 2026 · # JOB 24: [B] golden backup -> deploy (desktop fullscreen CSS fix + lightbox) -> stop stale containers. A untouched.
+### run 34976944399 · Tue Sep 15 13:44:33 UTC 2026 · # JOB 25: [B] golden backup -> deploy (lightbox: hidden gr.File exposes original URL) -> stop stale containers. A untouched.
 downloaded 1 files from juggernaut-models:/juggernaut_app.py
-  FILE           126  golden/stable-2026-09-15_13-35-14/RESTORE_POINT.txt
-  FILE        113957  golden/stable-2026-09-15_13-35-14/juggernaut_app.py
+  FILE           123  golden/stable-2026-09-15_13-44-33/RESTORE_POINT.txt
+  FILE        124843  golden/stable-2026-09-15_13-44-33/juggernaut_app.py
 syntax OK
-✓ App deployed in 2.415s! 🎉
+✓ App deployed in 2.253s! 🎉
 
 View Deployment: 
 https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
 ✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+stopping ta-01M2JMQ1E764ENYRMXW2PHB44R
+stopping ta-01M2JMKW5XPXK04QE8KQZ4BF5R
 done
 ### exit=0
