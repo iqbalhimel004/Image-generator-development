@@ -253,11 +253,18 @@ class BengaliTranslator:
 
         return result.strip()
 
-    def _gemini_request(self, payload, model):
+    def _gemini_request(self, payload, model, style_hint=""):
         """Single HTTPS call to Gemini generateContent (stdlib only)."""
 
         import json
         import urllib.request
+
+        user_text = json.dumps(payload, ensure_ascii=False)
+        if style_hint:
+            user_text += (
+                "\n\nAdditional instruction for the prompt field: "
+                + str(style_hint)
+            )
 
         url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -272,7 +279,7 @@ class BengaliTranslator:
                 "contents": [
                     {
                         "role": "user",
-                        "parts": [{"text": json.dumps(payload, ensure_ascii=False)}],
+                        "parts": [{"text": user_text}],
                     }
                 ],
                 "generationConfig": {
@@ -312,7 +319,7 @@ class BengaliTranslator:
 
         return json.loads(text)
 
-    def _translate_with_gemini(self, fields):
+    def _translate_with_gemini(self, fields, style_hint=""):
         """Returns dict of 4 fields or raises."""
 
         import time
@@ -333,7 +340,7 @@ class BengaliTranslator:
 
         for index, model in enumerate(candidates):
             try:
-                result = self._gemini_request(payload, model)
+                result = self._gemini_request(payload, model, style_hint)
                 self.gemini_model_used = model
                 break
             except Exception as error:  # noqa: BLE001
@@ -395,6 +402,7 @@ class BengaliTranslator:
         negative_prompt,
         face_prompt,
         hand_prompt,
+        style_hint="",
     ):
 
         import time
@@ -418,7 +426,7 @@ class BengaliTranslator:
         if self.gemini_key:
             started = time.monotonic()
             try:
-                result = self._translate_with_gemini(fields)
+                result = self._translate_with_gemini(fields, style_hint)
                 print(
                     "JUGGERNAUT_TRANSLATE engine=gemini "
                     f"model={getattr(self, 'gemini_model_used', self.gemini_model)} "
@@ -2446,6 +2454,31 @@ def web():
         REALISM_POS = (
             "RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
         )
+        REALISM_GEMINI_HINT = (
+            "A realism preset will be appended automatically to the "
+            "prompt (RAW photo, natural skin texture with visible pores, "
+            "realistic lighting, subtle film grain, full-frame camera, "
+            "sharp focus). Therefore do NOT add generic quality tags such "
+            "as photorealistic, highly detailed, sharp focus, 8k, "
+            "masterpiece, ultra realistic, film grain, skin pores. "
+            "Only translate and describe the concrete subject, scene, "
+            "clothing, lighting direction/colour, time of day, camera "
+            "angle and lens in plain photographic terms."
+        )
+
+        def _dedupe_phrases(text):
+            """Drop repeated comma-separated phrases (case-insensitive)."""
+            seen = set()
+            kept = []
+            for part in (text or "").split(","):
+                phrase = " ".join(part.split())
+                key = phrase.lower().strip(" .")
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                kept.append(phrase)
+            return ", ".join(kept)
+
         REALISM_NEG = (
             "cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, blurry, lowres, watermark, text"
         )
@@ -2472,7 +2505,7 @@ def web():
                 neg_text = (
                     f"{neg_text}, {REALISM_NEG}" if neg_text else REALISM_NEG
                 )
-            return pos_text, neg_text
+            return _dedupe_phrases(pos_text), _dedupe_phrases(neg_text)
 
         effective_face_prompt = (
             face_prompt or ""
@@ -2538,6 +2571,9 @@ def web():
                 negative_prompt or "",
                 face_prompt or "",
                 hand_prompt or "",
+                style_hint=(
+                    REALISM_GEMINI_HINT if realism_preset else ""
+                ),
             )
 
             _timing_translation_seconds = (
