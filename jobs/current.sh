@@ -1,9 +1,6 @@
-# JOB 09: [B] deploy translator fix (Gemini model gemini-3.6-flash + model fallback chain). A untouched.
+# JOB 10: [B] probe Gemini with the NEW key only (no deploy). A untouched.
 set -u
 export MODAL_PROFILE=account-b
-python3 -m py_compile app/juggernaut_app.py && echo "syntax OK"
-time modal deploy app/juggernaut_app.py 2>&1 | tail -12
-modal volume put juggernaut-models app/juggernaut_app.py /juggernaut_app.py --force 2>&1 | tail -1
 echo "=== quick probe of the fixed model names ==="
 cat > /tmp/gemini_probe2.py <<'PY'
 import modal, os, json, urllib.request, urllib.error
