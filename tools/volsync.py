@@ -19,7 +19,18 @@ if cmd == "ls":
 elif cmd == "download":
     remote, local = sys.argv[3], sys.argv[4]
     n = 0
-    for e in vol.listdir(remote, recursive=True):
+    try:
+        entries = vol.listdir(remote, recursive=True)
+    except Exception:
+        # remote may be a single file
+        os.makedirs(local, exist_ok=True)
+        dst = os.path.join(local, os.path.basename(remote))
+        with open(dst, "wb") as f:
+            for chunk in vol.read_file(remote.lstrip("/")):
+                f.write(chunk)
+        print(f"  got {remote} -> {dst}")
+        sys.exit(0)
+    for e in entries:
         if e.type.name != "FILE":
             continue
         rel = e.path[len(remote.strip('/')):].lstrip('/') if e.path.startswith(remote.strip('/')) else e.path
