@@ -1,0 +1,59 @@
+name: modal-job
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "jobs/**"
+      - "app/**"
+      - ".github/workflows/modal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: modal-job
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install modal
+        run: pip install -q modal
+
+      - name: Configure Modal profiles
+        env:
+          MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
+          MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
+          MODAL_B_TOKEN_ID: ${{ secrets.MODAL_B_TOKEN_ID }}
+          MODAL_B_TOKEN_SECRET: ${{ secrets.MODAL_B_TOKEN_SECRET }}
+        run: python3 tools/setup_profiles.py account-a
+
+      - name: Run job
+        id: job
+        run: |
+          mkdir -p results
+          echo "### run ${{ github.run_id }} · $(date -u) · $(head -1 jobs/current.sh)" > results/latest.log
+          set -o pipefail
+          bash jobs/current.sh 2>&1 | tee -a results/latest.log
+          echo "### exit=${PIPESTATUS[0]}" | tee -a results/latest.log
+        continue-on-error: true
+
+      - name: Commit results
+        run: |
+          cp results/latest.log "results/run-${{ github.run_id }}.log"
+          git config user.name "modal-runner"
+          git config user.email "runner@users.noreply.github.com"
+          git add results
+          git commit -m "results: run ${{ github.run_id }} [skip ci]" || echo "nothing to commit"
+          git pull --rebase origin main || true
+          git push origin HEAD:main
