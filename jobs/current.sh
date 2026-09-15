@@ -1,15 +1,24 @@
-# JOB 26: [B] golden backup -> deploy (desktop auto-grow prompt boxes) -> stop stale containers. A untouched.
+# JOB 27: [B] download 2 extra SDXL realism checkpoints (HF, public) into juggernaut-models Volume under /checkpoints. A untouched. No GPU.
 set -u
 export MODAL_PROFILE=account-b
-STAMP=$(date -u +%Y-%m-%d_%H-%M-%S)
-mkdir -p /tmp/golden/stable-$STAMP
-python3 tools/volsync.py download juggernaut-models /juggernaut_app.py /tmp/golden/stable-$STAMP | tail -1
-echo "Golden $STAMP — lightbox final (before auto-grow prompt boxes). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
-python3 tools/volsync.py upload juggernaut-backups /tmp/golden/stable-$STAMP /golden/stable-$STAMP | tail -2
-python3 -m py_compile app/juggernaut_app.py && echo "syntax OK"
-modal deploy app/juggernaut_app.py 2>&1 | tail -4
-modal volume put juggernaut-models app/juggernaut_app.py /juggernaut_app.py --force 2>&1 | tail -1
-for cid in $(modal container list --json 2>/dev/null | python3 -c "import json,sys; [print(c.get('Container ID') or c.get('container_id')) for c in json.load(sys.stdin) if 'juggernaut' in json.dumps(c)]"); do
-  echo "stopping $cid"; modal container stop --yes "$cid" 2>&1 | tail -1
-done
-echo done
+pip install -q "huggingface_hub>=0.24"
+df -h /tmp | tail -1
+mkdir -p /tmp/ckpt
+python3 - <<'PY'
+import os, time, subprocess
+from huggingface_hub import hf_hub_download
+jobs = [
+  ("SG161222/RealVisXL_V5.0", "RealVisXL_V5.0_fp16.safetensors"),
+  ("cyberdelia/CyberRealisticXL", "CyberRealisticXLPlay_V10.0_FP16.safetensors"),
+]
+for repo, fn in jobs:
+    t = time.time()
+    p = hf_hub_download(repo, fn, local_dir="/tmp/ckpt")
+    print(f"downloaded {fn} {os.path.getsize(p)/1e9:.2f} GB in {time.time()-t:.0f}s", flush=True)
+    t = time.time()
+    r = subprocess.run(["modal", "volume", "put", "juggernaut-models", p, f"/checkpoints/{fn}", "--force"], capture_output=True, text=True)
+    print((r.stdout + r.stderr).strip()[-300:], f"| upload {time.time()-t:.0f}s", flush=True)
+    os.remove(p)
+PY
+echo "=== volume /checkpoints ==="
+python3 tools/volsync.py ls juggernaut-models /checkpoints
