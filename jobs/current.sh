@@ -1,32 +1,36 @@
-# JOB 07: [B] golden backup of current app -> deploy Gemini translator version. A untouched.
+# JOB 08: [B] read translator logs (why Gemini fell back) + test Gemini key directly. Read-only.
 set -u
 export MODAL_PROFILE=account-b
-modal profile current
+echo "=== app logs (last 40s of stream, filtered) ==="
+timeout 45 modal app logs juggernaut-ragnarok-web 2>&1 | grep -iE "TRANSLATE|gemini|translator|Traceback|Error" | tail -40 || true
 
-echo "=== preflight: gemini-api-key secret present? ==="
-if ! modal secret list 2>&1 | grep -q "gemini-api-key"; then
-  echo "ABORT: Secret 'gemini-api-key' not found in account-b. Create it in Modal dashboard -> Secrets."
-  modal secret list 2>&1
-  exit 3
-fi
-echo "secret OK"
-
-echo "=== golden backup of currently deployed source ==="
-STAMP=$(date -u +%Y-%m-%d_%H-%M-%S)
-mkdir -p /tmp/golden/stable-$STAMP
-cp results/source_a/juggernaut_app.py /tmp/golden/stable-$STAMP/juggernaut_app.py
-cat > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt <<EOF
-Golden restore point created $STAMP UTC by migration runner (account B).
-State: exact copy of account A app (juggernaut-ragnarok-web), verified working on B.
-Next change: BengaliTranslator -> Gemini (translation + prompt enhancement) with opus-mt fallback.
-Rollback: modal deploy this juggernaut_app.py
+echo "=== direct Gemini API test from a Modal function (uses the secret) ==="
+cat > /tmp/gemini_probe.py <<'EOF'
+import modal, os, json, urllib.request, urllib.error
+app = modal.App("gemini-probe")
+@app.function(secrets=[modal.Secret.from_name("gemini-api-key")], timeout=60)
+def probe():
+    key = os.environ.get("GEMINI_API_KEY", "")
+    print("key present:", bool(key), "len:", len(key), "prefix:", key[:4])
+    for model in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        body = json.dumps({"contents":[{"role":"user","parts":[{"text":"Translate to English: আমি ভাত খাই"}]}]}).encode()
+        req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type":"application/json","x-goog-api-key":key})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                d = json.loads(r.read())
+                print(model, "OK ->", d["candidates"][0]["content"]["parts"][0]["text"][:120])
+        except urllib.error.HTTPError as e:
+            print(model, "HTTP", e.code, e.read()[:400])
+        except Exception as e:
+            print(model, "ERR", repr(e))
+    # list models available to this key
+    try:
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models", headers={"x-goog-api-key":key})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            names = [m["name"] for m in json.loads(r.read()).get("models",[]) if "flash" in m["name"]]
+            print("flash models:", names[:15])
+    except Exception as e:
+        print("list models ERR", repr(e))
 EOF
-python3 tools/volsync.py upload juggernaut-backups /tmp/golden/stable-$STAMP /golden/stable-$STAMP | tail -4
-
-echo "=== deploy new version ==="
-python3 -m py_compile app/juggernaut_app.py && echo "syntax OK"
-time modal deploy app/juggernaut_app.py 2>&1 | tail -30
-
-echo "=== also store new source in juggernaut-models volume (like A did) ==="
-modal volume put juggernaut-models app/juggernaut_app.py /juggernaut_app.py --force 2>&1 | tail -1
-modal app list 2>&1
+modal run /tmp/gemini_probe.py 2>&1 | tail -30
