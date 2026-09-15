@@ -1,41 +1,37 @@
-# JOB 01: read-only inspection of both accounts (no containers started, zero GPU cost)
+# JOB 02: read-only — pull source code from account-a volume, list sizes (no containers, zero GPU cost)
 set -u
-for p in account-a account-b; do
-  echo; echo "################ $p ################"
-  modal profile activate "$p" >/dev/null
-  echo "--- profile ---";       modal profile list 2>&1
-  echo "--- environments ---";  modal environment list 2>&1
-  echo "--- apps ---";          modal app list 2>&1
-  echo "--- volumes ---";       modal volume list 2>&1
-  echo "--- secrets ---";       modal secret list 2>&1
-  echo "--- images ---";        modal image list 2>&1 | head -40
+modal profile activate account-a >/dev/null
+mkdir -p results/source_a results/source_a/backups
+
+echo "--- volume juggernaut-models: detailed listing ---"
+modal volume ls juggernaut-models / --json 2>&1 || modal volume ls juggernaut-models / 2>&1
+for d in adetailer outputs __pycache__; do
+  echo "--- juggernaut-models/$d ---"
+  modal volume ls "juggernaut-models" "/$d" --json 2>&1 | head -80 || true
 done
 
-echo; echo "################ account-a: app details ################"
-modal profile activate account-a >/dev/null
-modal app list --json 2>/dev/null > /tmp/apps.json || true
-python3 - <<'EOF'
-import json, subprocess
-try:
-    apps = json.load(open("/tmp/apps.json"))
-except Exception as e:
-    print("no json app list:", e); apps = []
-for a in apps:
-    name = a.get("Name") or a.get("name") or a.get("Description") or a.get("description")
-    print(f"\n=== app: {name} | state={a.get('State') or a.get('state')} | id={a.get('App ID') or a.get('app_id')}")
-    print(subprocess.run(["modal", "app", "history", name], capture_output=True, text=True).stdout[-3000:])
-EOF
+echo "--- volume juggernaut-backups: detailed listing ---"
+modal volume ls juggernaut-backups / --json 2>&1 || true
+for d in golden prechange; do
+  echo "--- juggernaut-backups/$d ---"
+  modal volume ls juggernaut-backups "/$d" --json 2>&1 | head -80 || true
+done
 
-echo; echo "################ account-a: volume contents ################"
-modal volume list --json 2>/dev/null > /tmp/vols.json || true
-python3 - <<'EOF'
-import json, subprocess
-try:
-    vols = json.load(open("/tmp/vols.json"))
-except Exception as e:
-    print("no json volume list:", e); vols = []
-for v in vols:
-    name = v.get("Name") or v.get("name")
-    print(f"\n=== volume: {name}")
-    print(subprocess.run(["modal", "volume", "ls", name, "/"], capture_output=True, text=True).stdout[-4000:])
-EOF
+echo "--- downloading .py sources ---"
+modal volume get juggernaut-models /juggernaut_app.py results/source_a/juggernaut_app.py --force 2>&1
+for f in juggernaut_app_backup_before_bn_translation.py juggernaut_app_backup_before_stop_time.py juggernaut_app_backup_before_gpu_warmup.py juggernaut_app_backup_before_gpu_selector.py juggernaut_app_backup_before_progress.py juggernaut_app_backup_v2.py; do
+  modal volume get juggernaut-models "/$f" "results/source_a/backups/$f" --force 2>&1
+done
+echo "--- downloading backup volume python files (if any) ---"
+modal volume get juggernaut-backups /golden results/source_a/golden --force 2>&1 | tail -20 || true
+modal volume get juggernaut-backups /prechange results/source_a/prechange --force 2>&1 | tail -20 || true
+# keep only small text files from backup volume in git
+find results/source_a -type f -size +2M -print -delete
+
+echo "--- stopped/all apps (if supported) ---"
+modal app list --help 2>&1 | grep -iE "all|stopped" || true
+
+echo "--- sizes ---"
+du -ah results/source_a | sort -k2
+echo "--- head of main source ---"
+head -80 results/source_a/juggernaut_app.py
