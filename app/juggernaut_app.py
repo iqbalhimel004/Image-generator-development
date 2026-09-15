@@ -3553,6 +3553,7 @@ def web():
     @media (max-width: 899px) {
         #lightbox_open_btn { display: none !important; }
     }
+    #original_file_link { display: none !important; }
     /* ---- (2) custom lightbox ---- */
     #jug-lightbox {
         position: fixed; inset: 0; z-index: 100000;
@@ -3612,9 +3613,9 @@ def web():
     return i < 0 ? 0 : i;
   }
   function downloadAnchor() {
-    var root = q('#download_original_btn'); if (!root) return null;
-    if (root.tagName === 'A' && root.href) return root;
-    return q('a[href]', root);
+    var root = q('#original_file_link'); if (!root) return null;
+    var a = qa('a[href]', root).filter(function (x) { return /file=|\/file\//.test(x.href); })[0] || q('a[href]', root);
+    return a || null;
   }
   function build() {
     if (box) return;
@@ -3675,7 +3676,8 @@ def web():
     var t = thumbs(); if (!t.length) return;
     idx = (i + t.length) % t.length;
     var th = t[idx].querySelector('img');
-    var cap = t[idx].getAttribute('aria-label') || (t[idx].querySelector('.caption-label') || {}).textContent || '';
+    var capEl = t[idx].querySelector('.caption-label, .caption');
+    var cap = (capEl && capEl.textContent.trim()) || '';
     scale = 1; tx = 0; ty = 0;
     img.src = th.src; apply();
     title.textContent = (idx + 1) + ' / ' + t.length + (cap ? ' — ' + cap : '');
@@ -3715,8 +3717,8 @@ def web():
     var tries = 0;
     (function poll() {
       var a = downloadAnchor();
-      if (a && a.href) { a.click(); return; }
-      var root = q('#download_original_btn'); var b = root && (root.querySelector('button') || root);
+      if (a && a.href) { var tmp = document.createElement('a'); tmp.href = a.href; tmp.download = a.getAttribute('download') || 'original.png'; document.body.appendChild(tmp); tmp.click(); tmp.remove(); return; }
+      var root = q('#download_original_btn'); var b = root && (root.tagName === 'BUTTON' ? root : root.querySelector('button'));
       if (tries++ < 12) setTimeout(poll, 250); else if (b) b.click();
     })();
   }
@@ -4135,6 +4137,15 @@ def web():
                     elem_id="download_original_btn",
                 )
 
+                # Hidden (CSS) file component: renders an <a href> to the
+                # selected original PNG so the desktop lightbox can load it.
+                original_file = gr.File(
+                    label="original",
+                    value=None,
+                    interactive=False,
+                    elem_id="original_file_link",
+                )
+
                 # Desktop-only: opens the custom lightbox (zoom + original download).
                 lightbox_open = gr.Button(
                     "🔍 Fullscreen View (zoom · download original)",
@@ -4147,10 +4158,17 @@ def web():
                 )
 
 
+        def selected_original_download_both(
+            request: gr.Request,
+            evt: gr.SelectData,
+        ):
+            path = selected_original_download(request, evt)
+            return path, path
+
         gallery.select(
-            fn=selected_original_download,
+            fn=selected_original_download_both,
             inputs=None,
-            outputs=download_original,
+            outputs=[download_original, original_file],
             queue=False,
         )
 
