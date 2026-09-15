@@ -1,12 +1,13 @@
-### run 34984294206 · Tue Sep 15 14:50:13 UTC 2026 · # JOB 26: [B] golden backup -> deploy (desktop auto-grow prompt boxes) -> stop stale containers. A untouched.
-downloaded 1 files from juggernaut-models:/juggernaut_app.py
-  FILE           120  golden/stable-2026-09-15_14-50-13/RESTORE_POINT.txt
-  FILE        125754  golden/stable-2026-09-15_14-50-13/juggernaut_app.py
-syntax OK
-✓ App deployed in 2.097s! 🎉
-
-View Deployment: 
-https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
-✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
-done
+### run 34992889140 · Tue Sep 15 16:07:04 UTC 2026 · # JOB 27: [B] download 2 extra SDXL realism checkpoints (HF, public) into juggernaut-models Volume under /checkpoints. A untouched. No GPU.
+/dev/root        72G   59G   14G  82% /
+downloaded RealVisXL_V5.0_fp16.safetensors 6.94 GB in 72s
+✓ Uploaded file '/tmp/ckpt/RealVisXL_V5.0_fp16.safetensors' to 
+'/checkpoints/RealVisXL_V5.0_fp16.safetensors' | upload 115s
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+downloaded CyberRealisticXLPlay_V10.0_FP16.safetensors 6.94 GB in 63s
+✓ Uploaded file '/tmp/ckpt/CyberRealisticXLPlay_V10.0_FP16.safetensors' to 
+'/checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors' | upload 103s
+=== volume /checkpoints ===
+FILE    6938041288  checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors
+FILE    6938065488  checkpoints/RealVisXL_V5.0_fp16.safetensors
 ### exit=0
