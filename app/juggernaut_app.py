@@ -106,17 +106,62 @@ translator_image = (
     max_containers=1,
     scaledown_window=60,
     timeout=180,
+    secrets=[
+        modal.Secret.from_name("gemini-api-key"),
+    ],
 )
 class BengaliTranslator:
+    """Bengali -> English translator.
+
+    Primary engine: Google Gemini (translation + photorealistic prompt
+    enhancement for the main prompt; faithful translation for the other
+    fields). Fallback engine: the original local opus-mt-bn-en model, used
+    automatically whenever Gemini is unavailable, so behaviour never gets
+    worse than before.
+    """
+
+    GEMINI_TIMEOUT_SECONDS = 20
+    GEMINI_ATTEMPTS = 2
+
+    GEMINI_INSTRUCTIONS = (
+        "You prepare prompts for a Stable Diffusion XL (Juggernaut) image "
+        "generator. The input is a JSON object with the fields prompt, "
+        "negative_prompt, face_prompt and hand_prompt. Any field may be "
+        "empty, Bengali, English or mixed.\n"
+        "Rules:\n"
+        "1. prompt: first translate the Bengali faithfully into natural "
+        "English, then rewrite it as a high-quality SDXL prompt. Keep EVERY "
+        "subject, number of people, action, clothing, object, place, time of "
+        "day, mood and style the user asked for. Never add new subjects, "
+        "never remove or change the user's intent. Add only concise "
+        "photographic detail: lighting, camera or lens, skin/fabric texture, "
+        "composition, and quality words such as 'photorealistic, highly "
+        "detailed, sharp focus, 8k'. Use comma-separated phrases, 40-90 "
+        "words. If the user clearly asks for a non-photographic style "
+        "(cartoon, anime, oil painting, sketch...), keep that style and do "
+        "not force photorealism.\n"
+        "2. negative_prompt, face_prompt, hand_prompt: faithful translation "
+        "only, comma-separated, no additions, no enhancement.\n"
+        "3. Text that is already English must stay exactly unchanged. In "
+        "mixed text translate only the Bengali parts.\n"
+        "4. Use standard English spellings for Bengali names and places "
+        "(e.g. Dhaka, Sundarbans, Cox's Bazar, Padma river).\n"
+        "5. Empty input fields stay empty.\n"
+        "6. Output ONLY a JSON object with exactly these keys: prompt, "
+        "negative_prompt, face_prompt, hand_prompt. No markdown, no notes."
+    )
 
     @modal.enter()
     def load(self):
+
+        import os
 
         from transformers import (
             AutoTokenizer,
             AutoModelForSeq2SeqLM,
         )
 
+        # ---- fallback engine (unchanged from the original app) ----
         model_dir = (
             "/opt/bn-en-translator"
         )
@@ -137,10 +182,24 @@ class BengaliTranslator:
 
         self.model.eval()
 
-        print(
-            "Bengali -> English translator ready."
+        # ---- primary engine ----
+        self.gemini_key = (
+            os.environ.get("GEMINI_API_KEY", "").strip()
+        )
+        self.gemini_model = (
+            os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
         )
 
+        print(
+            "Bengali -> English translator ready. "
+            f"gemini={'on' if self.gemini_key else 'OFF (no key)'} "
+            f"model={self.gemini_model}",
+            flush=True,
+        )
+
+    # --------------------------------------------------------
+    # helpers
+    # --------------------------------------------------------
 
     def _has_bengali(self, text):
 
@@ -148,12 +207,12 @@ class BengaliTranslator:
             return False
 
         return any(
-            "\u0980" <= ch <= "\u09ff"
+            "ঀ" <= ch <= "৿"
             for ch in text
         )
 
-
     def _translate_one(self, text):
+        """Original opus-mt translation (fallback)."""
 
         import torch
 
@@ -174,7 +233,6 @@ class BengaliTranslator:
         )
 
         with torch.inference_mode():
-
             generated = self.model.generate(
                 **encoded,
                 num_beams=4,
@@ -190,6 +248,131 @@ class BengaliTranslator:
 
         return result.strip()
 
+    def _gemini_request(self, payload):
+        """Single HTTPS call to Gemini generateContent (stdlib only)."""
+
+        import json
+        import urllib.request
+
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.gemini_model}:generateContent"
+        )
+
+        body = json.dumps(
+            {
+                "system_instruction": {
+                    "parts": [{"text": self.GEMINI_INSTRUCTIONS}]
+                },
+                "contents": [
+                    {
+                        "role": "user",
+                        "parts": [{"text": json.dumps(payload, ensure_ascii=False)}],
+                    }
+                ],
+                "generationConfig": {
+                    "temperature": 0.3,
+                    "maxOutputTokens": 1024,
+                    "responseMimeType": "application/json",
+                },
+            }
+        ).encode("utf-8")
+
+        request = urllib.request.Request(
+            url,
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.gemini_key,
+            },
+        )
+
+        with urllib.request.urlopen(
+            request,
+            timeout=self.GEMINI_TIMEOUT_SECONDS,
+        ) as response:
+            data = json.loads(response.read().decode("utf-8"))
+
+        text = (
+            data["candidates"][0]["content"]["parts"][0]["text"]
+        )
+
+        # Be tolerant of accidental ```json fences.
+        text = text.strip()
+        if text.startswith("```"):
+            text = text.strip("`")
+            if text.lower().startswith("json"):
+                text = text[4:]
+
+        return json.loads(text)
+
+    def _translate_with_gemini(self, fields):
+        """Returns dict of 4 fields or raises."""
+
+        import time
+
+        payload = {
+            key: (value or "").strip()
+            for key, value in fields.items()
+        }
+
+        last_error = None
+
+        for attempt in range(1, self.GEMINI_ATTEMPTS + 1):
+            try:
+                result = self._gemini_request(payload)
+                break
+            except Exception as error:  # noqa: BLE001
+                last_error = error
+                print(
+                    "JUGGERNAUT_TRANSLATE gemini attempt "
+                    f"{attempt} failed: {error!r}",
+                    flush=True,
+                )
+                if attempt < self.GEMINI_ATTEMPTS:
+                    time.sleep(1.0)
+        else:
+            raise RuntimeError(
+                f"gemini failed after {self.GEMINI_ATTEMPTS} attempts: "
+                f"{last_error!r}"
+            )
+
+        if not isinstance(result, dict):
+            raise ValueError("gemini returned non-object JSON")
+
+        cleaned = {}
+
+        for key, original in payload.items():
+
+            # Guard rails: English-only or empty inputs are never altered,
+            # whatever the model returned.
+            if not original or not self._has_bengali(original):
+                cleaned[key] = original
+                continue
+
+            value = result.get(key)
+
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(
+                    f"gemini returned empty/invalid value for {key}"
+                )
+
+            value = " ".join(value.split())
+
+            # Leftover Bengali means the translation is incomplete.
+            if self._has_bengali(value):
+                raise ValueError(
+                    f"gemini left Bengali text in {key}"
+                )
+
+            cleaned[key] = value
+
+        return cleaned
+
+    # --------------------------------------------------------
+    # public API (signature unchanged)
+    # --------------------------------------------------------
 
     @modal.method()
     def translate_fields(
@@ -200,19 +383,59 @@ class BengaliTranslator:
         hand_prompt,
     ):
 
-        return (
-            self._translate_one(prompt),
-            self._translate_one(
-                negative_prompt
-            ),
-            self._translate_one(
-                face_prompt
-            ),
-            self._translate_one(
-                hand_prompt
-            ),
-        )
+        import time
 
+        fields = {
+            "prompt": prompt or "",
+            "negative_prompt": negative_prompt or "",
+            "face_prompt": face_prompt or "",
+            "hand_prompt": hand_prompt or "",
+        }
+
+        # Nothing Bengali anywhere -> identical to previous behaviour.
+        if not any(self._has_bengali(v) for v in fields.values()):
+            return (
+                fields["prompt"].strip(),
+                fields["negative_prompt"].strip(),
+                fields["face_prompt"].strip(),
+                fields["hand_prompt"].strip(),
+            )
+
+        if self.gemini_key:
+            started = time.monotonic()
+            try:
+                result = self._translate_with_gemini(fields)
+                print(
+                    "JUGGERNAUT_TRANSLATE engine=gemini "
+                    f"model={self.gemini_model} "
+                    f"seconds={time.monotonic() - started:.2f}",
+                    flush=True,
+                )
+                return (
+                    result["prompt"],
+                    result["negative_prompt"],
+                    result["face_prompt"],
+                    result["hand_prompt"],
+                )
+            except Exception as error:  # noqa: BLE001
+                print(
+                    "JUGGERNAUT_TRANSLATE engine=gemini FAILED -> "
+                    f"falling back to opus-mt: {error!r}",
+                    flush=True,
+                )
+        else:
+            print(
+                "JUGGERNAUT_TRANSLATE engine=opus-mt (no GEMINI_API_KEY)",
+                flush=True,
+            )
+
+        # ---- fallback: original behaviour ----
+        return (
+            self._translate_one(fields["prompt"]),
+            self._translate_one(fields["negative_prompt"]),
+            self._translate_one(fields["face_prompt"]),
+            self._translate_one(fields["hand_prompt"]),
+        )
 
 
 # ============================================================
@@ -3082,7 +3305,8 @@ def web():
                     value=True,
                     label="Auto Translate Bangla → English",
                     info=(
-                        "Bangla থাকলে English-এ translate করবে; "
+                        "Bangla থাকলে Gemini দিয়ে English-এ translate করে "
+                        "photorealistic prompt-এ উন্নত করবে; "
                         "English prompt অপরিবর্তিত থাকবে."
                     ),
                 )
