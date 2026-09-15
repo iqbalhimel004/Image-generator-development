@@ -1,0 +1,58 @@
+[
+ {
+  "name": "saree_green",
+  "seconds": 141.4,
+  "prompt": "deep emerald green silk saree with a thin golden zari border, natural fabric folds, soft daylight",
+  "strength": 0.6,
+  "blur": 12,
+  "pad": 64,
+  "mask": [
+   0.22,
+   0.42,
+   0.8,
+   1.0
+  ]
+ },
+ {
+  "name": "saree_blue_strong",
+  "seconds": 14.3,
+  "prompt": "royal blue cotton saree with white block-print pattern, natural fabric folds, soft daylight",
+  "strength": 0.85,
+  "blur": 12,
+  "pad": 64,
+  "mask": [
+   0.22,
+   0.42,
+   0.8,
+   1.0
+  ]
+ },
+ {
+  "name": "add_sunglasses",
+  "seconds": 18.7,
+  "prompt": "black aviator sunglasses on her face, realistic reflections, photo",
+  "strength": 1.0,
+  "blur": 8,
+  "pad": 96,
+  "mask": [
+   0.42,
+   0.2,
+   0.62,
+   0.3
+  ]
+ },
+ {
+  "name": "bg_left_basket",
+  "seconds": 11.4,
+  "prompt": "a wooden cart stacked with ripe mangoes at a street market, soft daylight",
+  "strength": 1.0,
+  "blur": 16,
+  "pad": 96,
+  "mask": [
+   0.0,
+   0.55,
+   0.22,
+   1.0
+  ]
+ }
+]

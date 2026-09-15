@@ -1,82 +1,59 @@
-### run 34993695698 · Tue Sep 15 16:14:22 UTC 2026 · # JOB 28: [B] golden backup -> deploy multi-model version -> stop stale containers -> bench 3 models x 2 prompts (HQ). A untouched.
-=== checkpoints on volume ===
-FILE    6938041288  checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors
-FILE    6938065488  checkpoints/RealVisXL_V5.0_fp16.safetensors
+### run 34998853829 · Tue Sep 15 17:03:41 UTC 2026 · # JOB 29: [B] golden backup -> deploy inpainting version -> stop stale containers -> worker inpaint test (4 cases). A untouched.
 downloaded 1 files from juggernaut-models:/juggernaut_app.py
-  FILE           127  golden/stable-2026-09-15_16-14-24/RESTORE_POINT.txt
-  FILE        126536  golden/stable-2026-09-15_16-14-24/juggernaut_app.py
+  FILE           113  golden/stable-2026-09-15_17-03-42/RESTORE_POINT.txt
+  FILE        131478  golden/stable-2026-09-15_17-03-42/juggernaut_app.py
 syntax OK
-✓ App deployed in 2.121s! 🎉
+├── 🔨 Created function BengaliTranslator.*.
+└── 🔨 Created function Model.*.
+✓ App deployed in 2.455s! 🎉
 
 View Deployment: 
 https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
 ✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
-=== bench: 3 models ===
-    82% Face Detailer
-    88% Face Detailer complete
-    89% Hand Detailer
-    94% Hand Detailer complete
-    95% Upscaling 1.5x
-    98% Upscale complete
-    99% Preparing PNG
+=== inpaint worker test ===
+source (1248, 1824)
+     2% Preparing inpaint
+    10% Inpainting 776x1024 - strength 0.60
+    80% Inpaint complete
+    94% Compositing
    100% Complete
-   done 1248x1824 seed=20260915 in 34.2s
-
-=== [models] p2_realvis seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=RealVisXL V5.0
-     1% Preparing GPU
-     1% Prompt analyzed
-    82% Face Detailer
-    88% Face Detailer complete
-    89% Hand Detailer
-    94% Hand Detailer complete
-    95% Upscaling 1.5x
-    98% Upscale complete
-    99% Preparing PNG
+=== saree_green done in 141.4s
+     2% Preparing inpaint
+    10% Inpainting 776x1024 - strength 0.85
+    80% Inpaint complete
+    94% Compositing
    100% Complete
-   done 1248x1824 seed=777 in 28.6s
-
-=== [models] p1_cyber seed=20260915 832x1216 steps=34 cfg=3.5 up=1.5 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=CyberRealistic XL v10
-     1% Preparing GPU
-     1% Prompt analyzed
-    82% Face Detailer
-    88% Face Detailer complete
-    89% Hand Detailer
-    94% Hand Detailer complete
-    95% Upscaling 1.5x
-    98% Upscale complete
-    99% Preparing PNG
+=== saree_blue_strong done in 14.3s
+     2% Preparing inpaint
+    10% Inpainting 1024x872 - strength 1.00
+    80% Inpaint complete
+    94% Compositing
    100% Complete
-   done 1248x1824 seed=20260915 in 37.2s
-
-=== [models] p2_cyber seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=CyberRealistic XL v10
-     1% Preparing GPU
-     1% Prompt analyzed
-    82% Face Detailer
-    88% Face Detailer complete
-    89% Hand Detailer
-    94% Hand Detailer complete
-    95% Upscaling 1.5x
-    98% Upscale complete
-    99% Preparing PNG
+=== add_sunglasses done in 18.7s
+     2% Preparing inpaint
+    10% Inpainting 416x1024 - strength 1.00
+    80% Inpaint complete
+    94% Compositing
    100% Complete
-   done 1248x1824 seed=777 in 28.6s
+=== bg_left_basket done in 11.4s
+INDEX: [{"name": "saree_green", "seconds": 141.4, "prompt": "deep emerald green silk saree with a thin golden zari border, natural fabric folds, soft daylight", "strength": 0.6, "blur": 12, "pad": 64, "mask": [0.22, 0.42, 0.8, 1.0]}, {"name": "saree_blue_strong", "seconds": 14.3, "prompt": "royal blue cotton saree with white block-print pattern, natural fabric folds, soft daylight", "strength": 0.85, "blur": 12, "pad": 64, "mask": [0.22, 0.42, 0.8, 1.0]}, {"name": "add_sunglasses", "seconds": 18.7, "prompt": "black aviator sunglasses on her face, realistic reflections, photo", "strength": 1.0, "blur": 8, "pad": 96, "mask": [0.42, 0.2, 0.62, 0.3]}, {"name": "bg_left_basket", "seconds": 11.4, "prompt": "a wooden cart stacked with ripe mangoes at a street market, soft daylight", "strength": 1.0, "blur": 16, "pad": 96, "mask": [0.0, 0.55, 0.22, 1.0]}]
 
-INDEX: [{"name": "p1_jug", "size": [1248, 1824], "seconds": 144.8}, {"name": "p2_jug", "size": [1248, 1824], "seconds": 30.6}, {"name": "p1_realvis", "size": [1248, 1824], "seconds": 34.2}, {"name": "p2_realvis", "size": [1248, 1824], "seconds": 28.6}, {"name": "p1_cyber", "size": [1248, 1824], "seconds": 37.2}, {"name": "p2_cyber", "size": [1248, 1824], "seconds": 28.6}]
-
-real	5m4.986s
-user	0m1.460s
-sys	0m0.193s
-  FILE        173069  outputs/realism_bench/05_models/p2_realvis.jpg
-  FILE       3639930  outputs/realism_bench/05_models/p2_realvis.png
-total 980
-drwxr-xr-x 2 runner runner   4096 Sep 15 16:19 .
-drwxr-xr-x 7 runner runner   4096 Sep 15 16:14 ..
--rw-r--r-- 1 runner runner   4857 Sep 15 16:19 index.json
--rw-r--r-- 1 runner runner 129383 Sep 15 16:19 p1_cyber.jpg
--rw-r--r-- 1 runner runner 141397 Sep 15 16:17 p1_jug.jpg
--rw-r--r-- 1 runner runner 136993 Sep 15 16:18 p1_realvis.jpg
--rw-r--r-- 1 runner runner 199862 Sep 15 16:19 p2_cyber.jpg
--rw-r--r-- 1 runner runner 194095 Sep 15 16:17 p2_jug.jpg
--rw-r--r-- 1 runner runner 173069 Sep 15 16:18 p2_realvis.jpg
-=== model load timings ===
+real	3m13.078s
+user	0m6.176s
+sys	0m0.135s
+  FILE       3265418  outputs/realism_bench/06_inpaint/saree_green.png
+  FILE        443425  outputs/realism_bench/06_inpaint/saree_green_sheet.jpg
+total 1864
+drwxr-xr-x 2 runner runner   4096 Sep 15 17:07 .
+drwxr-xr-x 8 runner runner   4096 Sep 15 17:04 ..
+-rw-r--r-- 1 runner runner 479515 Sep 15 17:07 add_sunglasses_sheet.jpg
+-rw-r--r-- 1 runner runner 494638 Sep 15 17:07 bg_left_basket_sheet.jpg
+-rw-r--r-- 1 runner runner    990 Sep 15 17:07 index.json
+-rw-r--r-- 1 runner runner 470464 Sep 15 17:06 saree_blue_strong_sheet.jpg
+-rw-r--r-- 1 runner runner 443425 Sep 15 17:06 saree_green_sheet.jpg
+=== logs ===
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=853x1122 work=776x1024 strength=0.60 blur=12 pad=64 steps=34 cfg=4
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=853x1122 work=776x1024 strength=0.85 blur=12 pad=64 steps=34 cfg=4
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=442x376 work=1024x872 strength=1.00 blur=8 pad=96 steps=34 cfg=4
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=371x917 work=416x1024 strength=1.00 blur=16 pad=96 steps=34 cfg=4
 ### exit=0

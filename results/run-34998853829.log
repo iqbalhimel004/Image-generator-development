@@ -1,0 +1,59 @@
+### run 34998853829 · Tue Sep 15 17:03:41 UTC 2026 · # JOB 29: [B] golden backup -> deploy inpainting version -> stop stale containers -> worker inpaint test (4 cases). A untouched.
+downloaded 1 files from juggernaut-models:/juggernaut_app.py
+  FILE           113  golden/stable-2026-09-15_17-03-42/RESTORE_POINT.txt
+  FILE        131478  golden/stable-2026-09-15_17-03-42/juggernaut_app.py
+syntax OK
+├── 🔨 Created function BengaliTranslator.*.
+└── 🔨 Created function Model.*.
+✓ App deployed in 2.455s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+=== inpaint worker test ===
+source (1248, 1824)
+     2% Preparing inpaint
+    10% Inpainting 776x1024 - strength 0.60
+    80% Inpaint complete
+    94% Compositing
+   100% Complete
+=== saree_green done in 141.4s
+     2% Preparing inpaint
+    10% Inpainting 776x1024 - strength 0.85
+    80% Inpaint complete
+    94% Compositing
+   100% Complete
+=== saree_blue_strong done in 14.3s
+     2% Preparing inpaint
+    10% Inpainting 1024x872 - strength 1.00
+    80% Inpaint complete
+    94% Compositing
+   100% Complete
+=== add_sunglasses done in 18.7s
+     2% Preparing inpaint
+    10% Inpainting 416x1024 - strength 1.00
+    80% Inpaint complete
+    94% Compositing
+   100% Complete
+=== bg_left_basket done in 11.4s
+INDEX: [{"name": "saree_green", "seconds": 141.4, "prompt": "deep emerald green silk saree with a thin golden zari border, natural fabric folds, soft daylight", "strength": 0.6, "blur": 12, "pad": 64, "mask": [0.22, 0.42, 0.8, 1.0]}, {"name": "saree_blue_strong", "seconds": 14.3, "prompt": "royal blue cotton saree with white block-print pattern, natural fabric folds, soft daylight", "strength": 0.85, "blur": 12, "pad": 64, "mask": [0.22, 0.42, 0.8, 1.0]}, {"name": "add_sunglasses", "seconds": 18.7, "prompt": "black aviator sunglasses on her face, realistic reflections, photo", "strength": 1.0, "blur": 8, "pad": 96, "mask": [0.42, 0.2, 0.62, 0.3]}, {"name": "bg_left_basket", "seconds": 11.4, "prompt": "a wooden cart stacked with ripe mangoes at a street market, soft daylight", "strength": 1.0, "blur": 16, "pad": 96, "mask": [0.0, 0.55, 0.22, 1.0]}]
+
+real	3m13.078s
+user	0m6.176s
+sys	0m0.135s
+  FILE       3265418  outputs/realism_bench/06_inpaint/saree_green.png
+  FILE        443425  outputs/realism_bench/06_inpaint/saree_green_sheet.jpg
+total 1864
+drwxr-xr-x 2 runner runner   4096 Sep 15 17:07 .
+drwxr-xr-x 8 runner runner   4096 Sep 15 17:04 ..
+-rw-r--r-- 1 runner runner 479515 Sep 15 17:07 add_sunglasses_sheet.jpg
+-rw-r--r-- 1 runner runner 494638 Sep 15 17:07 bg_left_basket_sheet.jpg
+-rw-r--r-- 1 runner runner    990 Sep 15 17:07 index.json
+-rw-r--r-- 1 runner runner 470464 Sep 15 17:06 saree_blue_strong_sheet.jpg
+-rw-r--r-- 1 runner runner 443425 Sep 15 17:06 saree_green_sheet.jpg
+=== logs ===
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=853x1122 work=776x1024 strength=0.60 blur=12 pad=64 steps=34 cfg=4
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=853x1122 work=776x1024 strength=0.85 blur=12 pad=64 steps=34 cfg=4
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=442x376 work=1024x872 strength=1.00 blur=8 pad=96 steps=34 cfg=4
+JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=371x917 work=416x1024 strength=1.00 blur=16 pad=96 steps=34 cfg=4
+### exit=0
