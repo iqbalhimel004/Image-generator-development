@@ -1,0 +1,24 @@
+### run 34948976436 · Tue Sep 15 08:48:29 UTC 2026 · # JOB 09: [B] deploy translator fix (Gemini model gemini-3.6-flash + model fallback chain). A untouched.
+syntax OK
+│   /home/runner/work/Image-generator-development/Image-generator-development/ap
+│   p/juggernaut_app.py
+├── 🔨 Created web function web => 
+│   https://iqbal-himel018--juggernaut-ragnarok-web-web.modal.run
+├── 🔨 Created function _download_bn_en_translator.
+├── 🔨 Created function download_nmkd.
+├── 🔨 Created function BengaliTranslator.*.
+└── 🔨 Created function Model.*.
+✓ App deployed in 1.340s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+
+real	0m2.467s
+user	0m0.839s
+sys	0m0.103s
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+=== quick probe of the fixed model names ===
+gemini-3.6-flash HTTP 403 b'{\n  "error": {\n    "code": 403,\n    "message": "Your project has been denied access. Please contact support.",\n    "status": "PERMISSION_DENIED"\n  }\n}\n'
+gemini-3.5-flash-lite HTTP 403 b'{\n  "error": {\n    "code": 403,\n    "message": "Your project has been denied access. Please contact support.",\n    "status": "PERMISSION_DENIED"\n  }\n}\n'
+gemini-flash-latest HTTP 403 b'{\n  "error": {\n    "code": 403,\n    "message": "Your project has been denied access. Please contact support.",\n    "status": "PERMISSION_DENIED"\n  }\n}\n'
+### exit=0

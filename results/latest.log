@@ -1,21 +1,24 @@
-### run 34948765065 · Tue Sep 15 08:46:13 UTC 2026 · # JOB 08: [B] read translator logs (why Gemini fell back) + test Gemini key directly. Read-only.
-=== app logs (last 40s of stream, filtered) ===
-Bengali -> English translator ready. gemini=on model=gemini-2.5-flash
-JUGGERNAUT_TRANSLATE gemini attempt 1 failed: <HTTPError 404: 'Not Found'>
-JUGGERNAUT_TRANSLATE gemini attempt 2 failed: <HTTPError 404: 'Not Found'>
-JUGGERNAUT_TRANSLATE engine=gemini FAILED -> falling back to opus-mt: RuntimeError("gemini failed after 2 attempts: <HTTPError 404: 'Not Found'>")
-=== direct Gemini API test from a Modal function (uses the secret) ===
-✓ Initialized. View run at 
-https://modal.com/apps/iqbal-himel018/main/ap-c34F8ECpkU9i65eibseImv
-✓ Created objects.
-├── 🔨 Created mount /tmp/gemini_probe.py
-└── 🔨 Created function probe.
-key present: True len: 53 prefix: AQ.A
-gemini-2.5-flash HTTP 404 b'{\n  "error": {\n    "code": 404,\n    "message": "This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.6-flash for the latest features and improvements. We recommend you to use the Interactions API.",\n    "status": "NOT_FOUND"\n  }\n}\n'
-gemini-2.5-flash-lite HTTP 404 b'{\n  "error": {\n    "code": 404,\n    "message": "This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API.",\n    "status": "NOT_FOUND"\n  }\n}\n'
-gemini-2.0-flash HTTP 404 b'{\n  "error": {\n    "code": 404,\n    "message": "This model models/gemini-2.0-flash is no longer available. Please update your code to use models/gemini-3.6-flash for the latest features and improvements. We recommend you to use the Interactions API.",\n    "status": "NOT_FOUND"\n  }\n}\n'
-flash models: ['models/gemini-2.5-flash', 'models/gemini-2.5-flash-preview-tts', 'models/gemini-flash-latest', 'models/gemini-flash-lite-latest', 'models/gemini-2.5-flash-lite', 'models/gemini-2.5-flash-image', 'models/gemini-3-flash-preview', 'models/gemini-3.1-flash-lite-preview', 'models/gemini-3.1-flash-lite', 'models/gemini-3.1-flash-image-preview', 'models/gemini-3.1-flash-image', 'models/gemini-3.1-flash-lite-image', 'models/gemini-3.5-flash', 'models/gemini-3.5-flash-lite', 'models/gemini-omni-flash-preview']
-Stopping app - local entrypoint completed.
-✓ App completed. View run at 
-https://modal.com/apps/iqbal-himel018/main/ap-c34F8ECpkU9i65eibseImv
+### run 34948976436 · Tue Sep 15 08:48:29 UTC 2026 · # JOB 09: [B] deploy translator fix (Gemini model gemini-3.6-flash + model fallback chain). A untouched.
+syntax OK
+│   /home/runner/work/Image-generator-development/Image-generator-development/ap
+│   p/juggernaut_app.py
+├── 🔨 Created web function web => 
+│   https://iqbal-himel018--juggernaut-ragnarok-web-web.modal.run
+├── 🔨 Created function _download_bn_en_translator.
+├── 🔨 Created function download_nmkd.
+├── 🔨 Created function BengaliTranslator.*.
+└── 🔨 Created function Model.*.
+✓ App deployed in 1.340s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+
+real	0m2.467s
+user	0m0.839s
+sys	0m0.103s
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+=== quick probe of the fixed model names ===
+gemini-3.6-flash HTTP 403 b'{\n  "error": {\n    "code": 403,\n    "message": "Your project has been denied access. Please contact support.",\n    "status": "PERMISSION_DENIED"\n  }\n}\n'
+gemini-3.5-flash-lite HTTP 403 b'{\n  "error": {\n    "code": 403,\n    "message": "Your project has been denied access. Please contact support.",\n    "status": "PERMISSION_DENIED"\n  }\n}\n'
+gemini-flash-latest HTTP 403 b'{\n  "error": {\n    "code": 403,\n    "message": "Your project has been denied access. Please contact support.",\n    "status": "PERMISSION_DENIED"\n  }\n}\n'
 ### exit=0
