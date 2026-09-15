@@ -1,13 +1,82 @@
-### run 34992889140 · Tue Sep 15 16:07:04 UTC 2026 · # JOB 27: [B] download 2 extra SDXL realism checkpoints (HF, public) into juggernaut-models Volume under /checkpoints. A untouched. No GPU.
-/dev/root        72G   59G   14G  82% /
-downloaded RealVisXL_V5.0_fp16.safetensors 6.94 GB in 72s
-✓ Uploaded file '/tmp/ckpt/RealVisXL_V5.0_fp16.safetensors' to 
-'/checkpoints/RealVisXL_V5.0_fp16.safetensors' | upload 115s
-Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-downloaded CyberRealisticXLPlay_V10.0_FP16.safetensors 6.94 GB in 63s
-✓ Uploaded file '/tmp/ckpt/CyberRealisticXLPlay_V10.0_FP16.safetensors' to 
-'/checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors' | upload 103s
-=== volume /checkpoints ===
+### run 34993695698 · Tue Sep 15 16:14:22 UTC 2026 · # JOB 28: [B] golden backup -> deploy multi-model version -> stop stale containers -> bench 3 models x 2 prompts (HQ). A untouched.
+=== checkpoints on volume ===
 FILE    6938041288  checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors
 FILE    6938065488  checkpoints/RealVisXL_V5.0_fp16.safetensors
+downloaded 1 files from juggernaut-models:/juggernaut_app.py
+  FILE           127  golden/stable-2026-09-15_16-14-24/RESTORE_POINT.txt
+  FILE        126536  golden/stable-2026-09-15_16-14-24/juggernaut_app.py
+syntax OK
+✓ App deployed in 2.121s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+=== bench: 3 models ===
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=20260915 in 34.2s
+
+=== [models] p2_realvis seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=RealVisXL V5.0
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=777 in 28.6s
+
+=== [models] p1_cyber seed=20260915 832x1216 steps=34 cfg=3.5 up=1.5 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=CyberRealistic XL v10
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=20260915 in 37.2s
+
+=== [models] p2_cyber seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=CyberRealistic XL v10
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=777 in 28.6s
+
+INDEX: [{"name": "p1_jug", "size": [1248, 1824], "seconds": 144.8}, {"name": "p2_jug", "size": [1248, 1824], "seconds": 30.6}, {"name": "p1_realvis", "size": [1248, 1824], "seconds": 34.2}, {"name": "p2_realvis", "size": [1248, 1824], "seconds": 28.6}, {"name": "p1_cyber", "size": [1248, 1824], "seconds": 37.2}, {"name": "p2_cyber", "size": [1248, 1824], "seconds": 28.6}]
+
+real	5m4.986s
+user	0m1.460s
+sys	0m0.193s
+  FILE        173069  outputs/realism_bench/05_models/p2_realvis.jpg
+  FILE       3639930  outputs/realism_bench/05_models/p2_realvis.png
+total 980
+drwxr-xr-x 2 runner runner   4096 Sep 15 16:19 .
+drwxr-xr-x 7 runner runner   4096 Sep 15 16:14 ..
+-rw-r--r-- 1 runner runner   4857 Sep 15 16:19 index.json
+-rw-r--r-- 1 runner runner 129383 Sep 15 16:19 p1_cyber.jpg
+-rw-r--r-- 1 runner runner 141397 Sep 15 16:17 p1_jug.jpg
+-rw-r--r-- 1 runner runner 136993 Sep 15 16:18 p1_realvis.jpg
+-rw-r--r-- 1 runner runner 199862 Sep 15 16:19 p2_cyber.jpg
+-rw-r--r-- 1 runner runner 194095 Sep 15 16:17 p2_jug.jpg
+-rw-r--r-- 1 runner runner 173069 Sep 15 16:18 p2_realvis.jpg
+=== model load timings ===
 ### exit=0
