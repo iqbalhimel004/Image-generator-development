@@ -1,22 +1,4 @@
-# JOB 29: [B] golden backup -> deploy inpainting version -> stop stale containers -> worker inpaint test (4 cases). A untouched.
+# JOB 30: [B] read app logs around inpaint attempts (read-only). A untouched.
 set -u
 export MODAL_PROFILE=account-b
-pip install -q pillow
-STAMP=$(date -u +%Y-%m-%d_%H-%M-%S)
-mkdir -p /tmp/golden/stable-$STAMP
-python3 tools/volsync.py download juggernaut-models /juggernaut_app.py /tmp/golden/stable-$STAMP | tail -1
-echo "Golden $STAMP — multi-model version (before inpainting). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
-python3 tools/volsync.py upload juggernaut-backups /tmp/golden/stable-$STAMP /golden/stable-$STAMP | tail -2
-python3 -m py_compile app/juggernaut_app.py && echo "syntax OK"
-modal deploy app/juggernaut_app.py 2>&1 | tail -6
-modal volume put juggernaut-models app/juggernaut_app.py /juggernaut_app.py --force 2>&1 | tail -1
-for cid in $(modal container list --json 2>/dev/null | python3 -c "import json,sys; [print(c.get('Container ID') or c.get('container_id')) for c in json.load(sys.stdin) if 'juggernaut' in json.dumps(c)]"); do
-  echo "stopping $cid"; modal container stop --yes "$cid" 2>&1 | tail -1
-done
-sleep 10
-echo "=== inpaint worker test ==="
-OUT=results/bench/06_inpaint; rm -rf "$OUT"; mkdir -p "$OUT"
-time python3 tools/inpaint_test.py "$OUT" 2>&1 | tail -40
-python3 tools/volsync.py upload juggernaut-models "$OUT" /outputs/realism_bench/06_inpaint | tail -2
-find "$OUT" -name "*.png" -delete; ls -la "$OUT"
-echo "=== logs ==="; timeout 30 modal app logs juggernaut-ragnarok-web 2>&1 | grep -E "JUGGERNAUT_INPAINT|Traceback|Error" | tail -12 || true
+timeout 45 modal app logs juggernaut-ragnarok-web 2>&1 | grep -vE "^\s*$" | grep -iE -B3 -A25 "Traceback|Error|inpaint|ImageEditor|predict" | tail -150 || true
