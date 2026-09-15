@@ -1,0 +1,38 @@
+### run 34948137978 · Tue Sep 15 08:39:22 UTC 2026 · # JOB 07: [B] golden backup of current app -> deploy Gemini translator version. A untouched.
+account-b
+=== preflight: gemini-api-key secret present? ===
+secret OK
+=== golden backup of currently deployed source ===
+uploaded /tmp/golden/stable-2026-09-15_08-39-23 -> juggernaut-backups:/golden/stable-2026-09-15_08-39-23
+  FILE           316  golden/stable-2026-09-15_08-39-23/RESTORE_POINT.txt
+  FILE         92265  golden/stable-2026-09-15_08-39-23/juggernaut_app.py
+=== deploy new version ===
+syntax OK
+✓ Created objects.
+├── 🔨 Created mount 
+│   /home/runner/work/Image-generator-development/Image-generator-development/ap
+│   p/juggernaut_app.py
+├── 🔨 Created web function web => 
+│   https://iqbal-himel018--juggernaut-ragnarok-web-web.modal.run
+├── 🔨 Created function _download_bn_en_translator.
+├── 🔨 Created function download_nmkd.
+├── 🔨 Created function BengaliTranslator.*.
+└── 🔨 Created function Model.*.
+✓ App deployed in 1.377s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+
+real	0m1.973s
+user	0m0.589s
+sys	0m0.072s
+=== also store new source in juggernaut-models volume (like A did) ===
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+                                            Apps                                
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━┳━
+┃ App ID                    ┃ Description  ┃ State    ┃ Tasks ┃ Created at    ┃ 
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━╇━
+│ ap-L4Dce4S9kDiU4mEKgzaygb │ juggernaut-… │ deployed │ 0     │ 2026-09-15    │ 
+│                           │              │          │       │ 06:56 UTC     │ 
+└───────────────────────────┴──────────────┴──────────┴───────┴───────────────┴─
+### exit=0

@@ -1,18 +1,12 @@
-### run 34940065399 · Tue Sep 15 07:06:55 UTC 2026 · # JOB 06 (retry of 04): deploy juggernaut app to account-b (unchanged source). Builds images (CPU only). A untouched.
+### run 34948137978 · Tue Sep 15 08:39:22 UTC 2026 · # JOB 07: [B] golden backup of current app -> deploy Gemini translator version. A untouched.
 account-b
-=== preflight: volume present? ===
-    "filename": "adetailer",	    "size": "4.0 KiB"
-    "filename": "outputs",	    "size": "4.0 KiB"
-    "filename": "juggernaut_app_backup_v2.py",	    "size": "28.2 KiB"
-    "filename": "juggernaut_app_backup_before_progress.py",	    "size": "34.1 KiB"
-    "filename": "juggernaut_app_backup_before_gpu_selector.py",	    "size": "45.0 KiB"
-    "filename": "juggernaut_app_backup_before_gpu_warmup.py",	    "size": "46.2 KiB"
-    "filename": "juggernaut_app_backup_before_stop_time.py",	    "size": "48.4 KiB"
-    "filename": "juggernaut_app_backup_before_bn_translation.py",	    "size": "48.4 KiB"
-    "filename": "first_test.png",	    "size": "1.1 MiB"
-    "filename": "juggernaut_app.py",	    "size": "90.1 KiB"
-    "filename": "juggernautXL_ragnarokBy.safetensors",	    "size": "6.6 GiB"
-=== deploy ===
+=== preflight: gemini-api-key secret present? ===
+secret OK
+=== golden backup of currently deployed source ===
+uploaded /tmp/golden/stable-2026-09-15_08-39-23 -> juggernaut-backups:/golden/stable-2026-09-15_08-39-23
+  FILE           316  golden/stable-2026-09-15_08-39-23/RESTORE_POINT.txt
+  FILE         92265  golden/stable-2026-09-15_08-39-23/juggernaut_app.py
+=== deploy new version ===
 syntax OK
 ✓ Created objects.
 ├── 🔨 Created mount 
@@ -24,15 +18,16 @@ syntax OK
 ├── 🔨 Created function download_nmkd.
 ├── 🔨 Created function BengaliTranslator.*.
 └── 🔨 Created function Model.*.
-✓ App deployed in 1.144s! 🎉
+✓ App deployed in 1.377s! 🎉
 
 View Deployment: 
 https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
 
-real	0m1.735s
-user	0m0.544s
-sys	0m0.071s
-=== apps in B ===
+real	0m1.973s
+user	0m0.589s
+sys	0m0.072s
+=== also store new source in juggernaut-models volume (like A did) ===
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
                                             Apps                                
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━┳━
 ┃ App ID                    ┃ Description  ┃ State    ┃ Tasks ┃ Created at    ┃ 
@@ -40,15 +35,4 @@ sys	0m0.071s
 │ ap-L4Dce4S9kDiU4mEKgzaygb │ juggernaut-… │ deployed │ 0     │ 2026-09-15    │ 
 │                           │              │          │       │ 06:56 UTC     │ 
 └───────────────────────────┴──────────────┴──────────┴───────┴───────────────┴─
-=== apps json ===
-[
-  {
-    "app_id": "ap-L4Dce4S9kDiU4mEKgzaygb",
-    "description": "juggernaut-ragnarok-web",
-    "state": "deployed",
-    "tasks": "0",
-    "created_at": "2026-09-15 06:56:17+00:00",
-    "stopped_at": null
-  }
-]
 ### exit=0
