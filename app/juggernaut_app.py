@@ -623,6 +623,27 @@ class Model:
 
         self.pipe.enable_vae_tiling()
 
+        # Optional fp16-fixed SDXL VAE (madebyollin/sdxl-vae-fp16-fix).
+        # Kept alongside the checkpoint's own VAE; swapped per request.
+        self.vae_original = self.pipe.vae
+        self.vae_fixed = None
+        fixed_vae_dir = "/models/sdxl-vae-fp16-fix"
+        if os.path.isdir(fixed_vae_dir):
+            try:
+                from diffusers import AutoencoderKL
+
+                self.vae_fixed = AutoencoderKL.from_pretrained(
+                    fixed_vae_dir,
+                    torch_dtype=torch.float16,
+                ).to("cuda")
+                self.vae_fixed.enable_tiling()
+                print("Fixed fp16 VAE loaded.", flush=True)
+            except Exception as error:  # noqa: BLE001
+                self.vae_fixed = None
+                print(f"Fixed VAE load failed: {error!r}", flush=True)
+        else:
+            print("Fixed VAE not present; using checkpoint VAE.", flush=True)
+
         _startup_mark("base_scheduler_setup")
 
         # Same components reused for detailer img2img
@@ -1268,6 +1289,27 @@ class Model:
 
 
     # ========================================================
+    # VAE SELECTION
+    # ========================================================
+
+    def _select_vae(self, use_fixed):
+        """Point both pipelines at the fixed or the original VAE."""
+
+        target = (
+            self.vae_fixed
+            if (use_fixed and getattr(self, "vae_fixed", None) is not None)
+            else getattr(self, "vae_original", self.pipe.vae)
+        )
+        if self.pipe.vae is not target:
+            self.pipe.vae = target
+            self.img2img.vae = target
+            print(
+                "JUGGERNAUT_VAE "
+                f"{'fp16-fix' if target is self.vae_fixed else 'checkpoint'}",
+                flush=True,
+            )
+
+    # ========================================================
     # HIRES REFINE (img2img texture pass after upscale)
     # ========================================================
 
@@ -1773,9 +1815,11 @@ class Model:
         hires_refine=False,
         refine_strength=0.30,
         refine_steps=12,
+        use_fixed_vae=False,
     ):
 
         self._set_sampler(sampler)
+        self._select_vae(bool(use_fixed_vae))
 
         import gc
         import io
@@ -2277,6 +2321,8 @@ def web():
         hires_refine,
         refine_strength,
         refine_steps,
+        realism_preset,
+        use_fixed_vae,
         request: gr.Request,
     ):
 
@@ -2397,6 +2443,13 @@ def web():
         generation_info = ""
         prompt_status = ""
 
+        REALISM_POS = (
+            "RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
+        )
+        REALISM_NEG = (
+            "cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, blurry, lowres, watermark, text"
+        )
+
         # ----------------------------------------------------
         # AUTOMATIC BENGALI -> ENGLISH TRANSLATION
         # ----------------------------------------------------
@@ -2405,6 +2458,21 @@ def web():
         effective_negative_prompt = (
             negative_prompt or ""
         )
+
+        def _apply_realism_preset(pos_text, neg_text):
+            if not realism_preset:
+                return pos_text, neg_text
+            pos_text = (pos_text or "").strip()
+            neg_text = (neg_text or "").strip()
+            if REALISM_POS.split(",")[0] not in pos_text:
+                pos_text = (
+                    f"{pos_text}, {REALISM_POS}" if pos_text else REALISM_POS
+                )
+            if "plastic skin" not in neg_text:
+                neg_text = (
+                    f"{neg_text}, {REALISM_NEG}" if neg_text else REALISM_NEG
+                )
+            return pos_text, neg_text
 
         effective_face_prompt = (
             face_prompt or ""
@@ -2624,6 +2692,14 @@ def web():
             )
 
 
+            (
+                effective_prompt,
+                effective_negative_prompt,
+            ) = _apply_realism_preset(
+                effective_prompt,
+                effective_negative_prompt,
+            )
+
             for event in (
                 selected_worker.generate_one_progress.remote_gen(
                     effective_prompt,
@@ -2647,6 +2723,7 @@ def web():
                     bool(hires_refine),
                     float(refine_strength),
                     int(refine_steps),
+                    bool(use_fixed_vae),
                 )
             ):
 
@@ -3000,6 +3077,8 @@ def web():
                             if hires_refine
                             else ""
                         )
+                        + ("Realism preset | " if realism_preset else "")
+                        + ("VAE fp16-fix | " if use_fixed_vae else "")
                         + 
                         f"Final: {out_width}x{out_height}"
                     )
@@ -3501,6 +3580,19 @@ def web():
 
                     with gr.Row():
 
+                        realism_preset = gr.Checkbox(
+                            value=False,
+                            label="Realism Preset",
+                            info=(
+                                "প্রম্পটে RAW-photo/skin-texture শব্দ ও "
+                                "negative-এ cgi/plastic/airbrushed যোগ করে"
+                            ),
+                        )
+                        use_fixed_vae = gr.Checkbox(
+                            value=False,
+                            label="VAE fp16-fix",
+                            info="রং/কনট্রাস্ট ও ছোট আর্টিফ্যাক্ট উন্নতির চেষ্টা",
+                        )
                         hires_refine = gr.Checkbox(
                             value=False,
                             label="Hires Refine",
@@ -3784,6 +3876,8 @@ def web():
                 hires_refine,
                 refine_strength,
                 refine_steps,
+                realism_preset,
+                use_fixed_vae,
             ],
             outputs=[
                 gallery,

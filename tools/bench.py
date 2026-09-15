@@ -24,7 +24,7 @@ DEFAULTS = dict(
     face_detailer=True, face_prompt="", face_confidence=0.30,
     hand_detailer=True, hand_prompt="", hand_confidence=0.30,
     detail_strength=0.20,
-    hires_refine=False, refine_strength=0.30, refine_steps=12,
+    hires_refine=False, refine_strength=0.30, refine_steps=12, use_fixed_vae=False,
 )
 
 Model = modal.Cls.from_name("juggernaut-ragnarok-web", "Model")
@@ -44,6 +44,7 @@ for case in cases:
         int(case["seed"]), bool(c["face_detailer"]), c["face_prompt"], float(c["face_confidence"]),
         bool(c["hand_detailer"]), c["hand_prompt"], float(c["hand_confidence"]), float(c["detail_strength"]),
         bool(c["hires_refine"]), float(c["refine_strength"]), int(c["refine_steps"]),
+        bool(c["use_fixed_vae"]),
     ):
         kind, percent, stage = event[0], event[1], event[2]
         if stage != last_stage:
