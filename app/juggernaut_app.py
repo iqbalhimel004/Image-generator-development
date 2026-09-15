@@ -161,31 +161,11 @@ class BengaliTranslator:
 
         import os
 
-        from transformers import (
-            AutoTokenizer,
-            AutoModelForSeq2SeqLM,
-        )
-
-        # ---- fallback engine (unchanged from the original app) ----
-        model_dir = (
-            "/opt/bn-en-translator"
-        )
-
-        self.tokenizer = (
-            AutoTokenizer.from_pretrained(
-                model_dir,
-                local_files_only=True,
-            )
-        )
-
-        self.model = (
-            AutoModelForSeq2SeqLM.from_pretrained(
-                model_dir,
-                local_files_only=True,
-            )
-        )
-
-        self.model.eval()
+        # ---- fallback engine (opus-mt) is loaded lazily on first use ----
+        # Loading transformers + the model costs ~15-20 s of cold start;
+        # with Gemini as the primary engine it is rarely needed.
+        self.tokenizer = None
+        self.model = None
 
         # ---- primary engine ----
         self.gemini_key = (
@@ -216,6 +196,39 @@ class BengaliTranslator:
             for ch in text
         )
 
+    def _ensure_fallback_model(self):
+        """Load the original opus-mt model on demand (idempotent)."""
+
+        if self.model is not None:
+            return
+
+        import time
+
+        started = time.monotonic()
+
+        from transformers import (
+            AutoTokenizer,
+            AutoModelForSeq2SeqLM,
+        )
+
+        model_dir = "/opt/bn-en-translator"
+
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            model_dir,
+            local_files_only=True,
+        )
+        self.model = AutoModelForSeq2SeqLM.from_pretrained(
+            model_dir,
+            local_files_only=True,
+        )
+        self.model.eval()
+
+        print(
+            "JUGGERNAUT_TRANSLATE opus-mt fallback loaded in "
+            f"{time.monotonic() - started:.1f}s",
+            flush=True,
+        )
+
     def _translate_one(self, text):
         """Original opus-mt translation (fallback)."""
 
@@ -223,6 +236,8 @@ class BengaliTranslator:
 
         if not text:
             return ""
+
+        self._ensure_fallback_model()
 
         text = text.strip()
 
@@ -2735,6 +2750,13 @@ def web():
                 effective_prompt,
                 effective_negative_prompt,
             )
+            if realism_preset and "Final Prompt Used" not in generation_info:
+                generation_info = (
+                    "Final Prompt Used (with Realism preset):\n"
+                    f"{effective_prompt}"
+                    "\n\nFinal Negative Prompt:\n"
+                    f"{effective_negative_prompt}"
+                )
 
             for event in (
                 selected_worker.generate_one_progress.remote_gen(
