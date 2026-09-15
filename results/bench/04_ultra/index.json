@@ -1,0 +1,95 @@
+[
+ {
+  "name": "p1_ultra_det35",
+  "seed": 20260915,
+  "size": [
+   1248,
+   1824
+  ],
+  "seconds": 168.4,
+  "cfg": {
+   "mode": "Ultra Realistic",
+   "sampler": "DPM++ 2M SDE Karras",
+   "width": 832,
+   "height": 1216,
+   "steps": 34,
+   "cfg": 3.5,
+   "upscale": 1.5,
+   "detail_steps": 12,
+   "face_detailer": true,
+   "face_prompt": "",
+   "face_confidence": 0.3,
+   "hand_detailer": true,
+   "hand_prompt": "",
+   "hand_confidence": 0.3,
+   "detail_strength": 0.35,
+   "hires_refine": true,
+   "refine_strength": 0.3,
+   "refine_steps": 12,
+   "use_fixed_vae": false
+  },
+  "prompt": "close-up portrait of a 60 year old Bangladeshi fisherman with weathered skin and grey stubble, sitting on a wooden boat at golden hour, natural light, photorealistic, highly detailed, sharp focus, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
+ },
+ {
+  "name": "p2_ultra_det35",
+  "seed": 777,
+  "size": [
+   1248,
+   1824
+  ],
+  "seconds": 44.8,
+  "cfg": {
+   "mode": "Ultra Realistic",
+   "sampler": "DPM++ 2M SDE Karras",
+   "width": 832,
+   "height": 1216,
+   "steps": 34,
+   "cfg": 3.5,
+   "upscale": 1.5,
+   "detail_steps": 12,
+   "face_detailer": true,
+   "face_prompt": "",
+   "face_confidence": 0.3,
+   "hand_detailer": true,
+   "hand_prompt": "",
+   "hand_confidence": 0.3,
+   "detail_strength": 0.35,
+   "hires_refine": true,
+   "refine_strength": 0.3,
+   "refine_steps": 12,
+   "use_fixed_vae": false
+  },
+  "prompt": "a young Bengali woman in a red saree smiling, standing at a busy Dhaka street market in the afternoon, candid street photography, 35mm lens, photorealistic, highly detailed, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
+ },
+ {
+  "name": "p3_ultra",
+  "seed": 4242,
+  "size": [
+   1248,
+   1824
+  ],
+  "seconds": 43.4,
+  "cfg": {
+   "mode": "Ultra Realistic",
+   "sampler": "DPM++ 2M SDE Karras",
+   "width": 832,
+   "height": 1216,
+   "steps": 34,
+   "cfg": 3.5,
+   "upscale": 1.5,
+   "detail_steps": 12,
+   "face_detailer": true,
+   "face_prompt": "",
+   "face_confidence": 0.3,
+   "hand_detailer": true,
+   "hand_prompt": "",
+   "hand_confidence": 0.3,
+   "detail_strength": 0.2,
+   "hires_refine": true,
+   "refine_strength": 0.3,
+   "refine_steps": 12,
+   "use_fixed_vae": false
+  },
+  "prompt": "two friends drinking tea at a roadside tea stall in old Dhaka at dusk, warm tungsten light, rickshaws passing in the background, documentary photo, photorealistic, highly detailed, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
+ }
+]
