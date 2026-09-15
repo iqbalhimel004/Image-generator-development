@@ -1,157 +1,169 @@
-### run 34939052697 · Tue Sep 15 06:54:22 UTC 2026 · # JOB 03: copy volumes A -> B (A read-only; B: create volumes + upload). No containers, no GPU.
-/dev/root        72G   59G   14G  82% /
-=== [A] download juggernaut-models ===
-✓ Finished downloading files to local!
-
-real	0m33.634s
-user	0m11.037s
-sys	0m10.819s
-╭─ Error ──────────────────────────────────────────────────────────────────────╮
-│ [Errno 21] Is a directory: '/tmp/xfer/adetailer'                             │
-╰──────────────────────────────────────────────────────────────────────────────╯
-✓ Finished downloading files to local!
-✓ Finished downloading files to local!
-✓ Finished downloading files to local!
-✓ Finished downloading files to local!
-✓ Finished downloading files to local!
-✓ Finished downloading files to local!
-✓ Finished downloading files to local!
-✓ Finished downloading files to local!
-✓ Finished downloading files to local!
-=== [A] download juggernaut-backups ===
-╭─ Error ──────────────────────────────────────────────────────────────────────╮
-│ [Errno 21] Is a directory: '/tmp/xfer/backups_vol'                           │
-╰──────────────────────────────────────────────────────────────────────────────╯
---- local copy ---
-4.0K	/tmp/xfer/adetailer
-4.0K	/tmp/xfer/backups_vol
-1.1M	/tmp/xfer/first_test.png
-6.7G	/tmp/xfer/juggernautXL_ragnarokBy.safetensors
-92K	/tmp/xfer/juggernaut_app.py
-52K	/tmp/xfer/juggernaut_app_backup_before_bn_translation.py
-48K	/tmp/xfer/juggernaut_app_backup_before_gpu_selector.py
-48K	/tmp/xfer/juggernaut_app_backup_before_gpu_warmup.py
-36K	/tmp/xfer/juggernaut_app_backup_before_progress.py
-52K	/tmp/xfer/juggernaut_app_backup_before_stop_time.py
-32K	/tmp/xfer/juggernaut_app_backup_v2.py
-1.5M	/tmp/xfer/outputs
-total 6941788
-drwxr-xr-x  4 runner runner       4096 Sep 15 06:55 .
-drwxrwxrwt 14 root   root         4096 Sep 15 06:55 ..
-drwxr-xr-x  2 runner runner       4096 Sep 15 06:55 adetailer
-drwxr-xr-x  2 runner runner       4096 Sep 15 06:55 backups_vol
--rw-r--r--  1 runner runner    1141311 Sep 15 06:55 first_test.png
--rw-r--r--  1 runner runner 7105350162 Sep 15 06:54 juggernautXL_ragnarokBy.safetensors
--rw-r--r--  1 runner runner      92265 Sep 15 06:55 juggernaut_app.py
--rw-r--r--  1 runner runner      49583 Sep 15 06:55 juggernaut_app_backup_before_bn_translation.py
--rw-r--r--  1 runner runner      46105 Sep 15 06:55 juggernaut_app_backup_before_gpu_selector.py
--rw-r--r--  1 runner runner      47311 Sep 15 06:55 juggernaut_app_backup_before_gpu_warmup.py
--rw-r--r--  1 runner runner      34907 Sep 15 06:55 juggernaut_app_backup_before_progress.py
--rw-r--r--  1 runner runner      49583 Sep 15 06:55 juggernaut_app_backup_before_stop_time.py
--rw-r--r--  1 runner runner      28905 Sep 15 06:55 juggernaut_app_backup_v2.py
--rw-r--r--  1 runner runner    1499285 Sep 15 06:55 outputs
-=== [B] create volumes + upload ===
-Created Volume 'juggernaut-models' in environment ''. 
-
-Code example:
-
-                                                                                
-@app.function(volumes={"/my_vol": modal.Volume.from_name("juggernaut-models")}) 
-def some_func():                                                                
-    os.listdir("/my_vol")                                                       
-                                                                                
-Created Volume 'juggernaut-backups' in environment ''. 
-
-Code example:
-
-                                                                                
-@app.function(volumes={"/my_vol": modal.Volume.from_name("juggernaut-backups")})
-def some_func():                                                                
-    os.listdir("/my_vol")                                                       
-                                                                                
-✓ Uploaded file '/tmp/xfer/juggernautXL_ragnarokBy.safetensors' to 
-'/juggernautXL_ragnarokBy.safetensors'
-
-real	0m18.511s
-user	0m6.772s
-sys	0m1.210s
-✓ Uploaded directory '/tmp/xfer/adetailer' to '/adetailer'
-✓ Uploaded file '/tmp/xfer/outputs' to '/outputs'
-✓ Uploaded file '/tmp/xfer/juggernaut_app.py' to '/juggernaut_app.py'
-✓ Uploaded file '/tmp/xfer/first_test.png' to '/first_test.png'
-'/juggernaut_app_backup_before_bn_translation.py'
-'/juggernaut_app_backup_before_stop_time.py'
-'/juggernaut_app_backup_before_gpu_warmup.py'
-'/juggernaut_app_backup_before_gpu_selector.py'
-'/juggernaut_app_backup_before_progress.py'
-'/juggernaut_app_backup_v2.py'
-=== [B] verify ===
-[
-  {
-    "filename": "juggernaut_app_backup_v2.py",
-    "type": "file",
-    "created_modified": "2026-09-15 06:55 UTC",
-    "size": "28.2 KiB"
-  },
-  {
-    "filename": "juggernaut_app_backup_before_progress.py",
-    "type": "file",
-    "created_modified": "2026-09-15 06:55 UTC",
-    "size": "34.1 KiB"
-  },
-  {
-    "filename": "juggernaut_app_backup_before_gpu_selector.py",
-    "type": "file",
-    "created_modified": "2026-09-15 06:55 UTC",
-    "size": "45.0 KiB"
-  },
-  {
-    "filename": "juggernaut_app_backup_before_gpu_warmup.py",
-    "type": "file",
-    "created_modified": "2026-09-15 06:55 UTC",
-    "size": "46.2 KiB"
-  },
-  {
-    "filename": "juggernaut_app_backup_before_stop_time.py",
-    "type": "file",
-    "created_modified": "2026-09-15 06:55 UTC",
-    "size": "48.4 KiB"
-  },
-  {
-    "filename": "juggernaut_app_backup_before_bn_translation.py",
-    "type": "file",
-    "created_modified": "2026-09-15 06:55 UTC",
-    "size": "48.4 KiB"
-  },
-  {
-    "filename": "first_test.png",
-    "type": "file",
-    "created_modified": "2026-09-15 06:55 UTC",
-    "size": "1.1 MiB"
-  },
-  {
-    "filename": "juggernaut_app.py",
-    "type": "file",
-    "created_modified": "2026-09-15 06:55 UTC",
-    "size": "90.1 KiB"
-  },
-  {
-    "filename": "outputs",
-    "type": "file",
-    "created_modified": "2026-09-15 06:55 UTC",
-    "size": "1.4 MiB"
-  },
-  {
-    "filename": "juggernautXL_ragnarokBy.safetensors",
-    "type": "file",
-    "created_modified": "2026-09-15 06:55 UTC",
-    "size": "6.6 GiB"
-  }
-]
-╭─ Error ──────────────────────────────────────────────────────────────────────╮
-│ No such file or directory                                                    │
-╰──────────────────────────────────────────────────────────────────────────────╯
-[]
+### run 34939554656 · Tue Sep 15 07:00:44 UTC 2026 · # JOB 05: fix folder copies A -> B with Python SDK (adetailer, outputs, juggernaut-backups). A read-only.
+=== [A] recursive listing ===
+DIRECTORY           11  adetailer/.cache
+DIRECTORY           18  adetailer/.cache/huggingface
+DIRECTORY           88  adetailer/.cache/huggingface/download
+FILE      51633747  adetailer/hand_yolov9c.pt
+FILE      51648019  adetailer/face_yolov9c.pt
+FILE           125  adetailer/.cache/huggingface/download/hand_yolov9c.pt.metadata
+FILE             0  adetailer/.cache/huggingface/download/hand_yolov9c.pt.lock
+FILE           125  adetailer/.cache/huggingface/download/face_yolov9c.pt.metadata
+FILE             0  adetailer/.cache/huggingface/download/face_yolov9c.pt.lock
+FILE             1  adetailer/.cache/huggingface/.gitignore
+39
+DIRECTORY         4096  golden/stable-2026-09-10_15-55-46
+DIRECTORY         4096  prechange/phase1a-prompt-first-2026-09-10_16-42-37
+DIRECTORY         4096  prechange/phase1b-advanced-settings-2026-09-10_16-48-44
+DIRECTORY         4096  prechange/phase1b-source-reconcile-2026-09-10_16-57-14
+DIRECTORY         4096  prechange/phase1c-conditional-detailers-2026-09-10_17-02-10
+DIRECTORY         4096  prechange/phase1d-aspect-ratio-2026-09-10_17-08-10
+DIRECTORY         4096  prechange/phase2-timing-telemetry-2026-09-10_17-16-12
+DIRECTORY         4096  golden/stable-2026-09-10_17-26-59
+DIRECTORY         4096  prechange/phase2b-startup-telemetry-2026-09-10_17-26-59
+DIRECTORY         4096  prechange/phase2c-gpu-snapshot-2026-09-10_17-40-21
+DIRECTORY         4096  golden/stable-2026-09-10_18-05-14
+DIRECTORY         4096  prechange/phase2d-pipeline-prime-2026-09-10_18-05-14
+DIRECTORY         4096  prechange/gpu-warm-300s-2026-09-10_13-18-34
+DIRECTORY         4096  prechange/web-concurrency-2026-09-10_14-14-25
+DIRECTORY         4096  prechange/preserve-gallery-2026-09-10_14-37-45
+DIRECTORY         4096  prechange/hq-preview-download-2026-09-10_15-21-28
+DIRECTORY         4096  prechange/gallery-ui-dlfix-2026-09-10_15-40-28
+DIRECTORY         4096  prechange/remove-fit-columns-2026-09-10_15-46-15
+DIRECTORY         4096  prechange/gallery-desktop-grid-2026-09-10_16-00-10
+DIRECTORY         4096  prechange/gallery-pc-single-row-2026-09-10_16-09-23
+DIRECTORY         4096  prechange/desktop-compact-2026-09-11_06-13-07
+DIRECTORY         4096  prechange/generate-right-top-2026-09-11_06-37-08
+DIRECTORY         4096  prechange/sampler-selector-2026-09-11_07-33-54
+DIRECTORY         4096  prechange/longprompt-b1-2026-09-11_07-52-12
+DIRECTORY         4096  prechange
+DIRECTORY         4096  prechange/prompt-status-2026-09-11_08-13-33
+DIRECTORY         4096  golden
+DIRECTORY         4096  golden/stable-2026-09-11_08-22-00
+FILE           934  golden/stable-2026-09-11_08-22-00/RESTORE_POINT.txt
+FILE         92265  golden/stable-2026-09-11_08-22-00/juggernaut_app.py
+FILE         86640  prechange/prompt-status-2026-09-11_08-13-33/juggernaut_app.py
+FILE         82268  prechange/longprompt-b1-2026-09-11_07-52-12/juggernaut_app.py
+FILE         78927  prechange/sampler-selector-2026-09-11_07-33-54/juggernaut_app.py
+FILE         78927  prechange/generate-right-top-2026-09-11_06-37-08/juggernaut_app.py
+FILE         75101  prechange/desktop-compact-2026-09-11_06-13-07/juggernaut_app.py
+FILE         73891  prechange/gallery-pc-single-row-2026-09-10_16-09-23/juggernaut_app.py
+FILE         73921  prechange/gallery-desktop-grid-2026-09-10_16-00-10/juggernaut_app.py
+FILE         73951  prechange/remove-fit-columns-2026-09-10_15-46-15/juggernaut_app.py
+FILE         73704  prechange/gallery-ui-dlfix-2026-09-10_15-40-28/juggernaut_app.py
+FILE         68578  prechange/hq-preview-download-2026-09-10_15-21-28/juggernaut_app.py
+FILE         68606  prechange/preserve-gallery-2026-09-10_14-37-45/juggernaut_app.py
+FILE         68573  prechange/web-concurrency-2026-09-10_14-14-25/juggernaut_app.py
+FILE         68571  prechange/gpu-warm-300s-2026-09-10_13-18-34/juggernaut_app.py
+FILE           310  prechange/phase2d-pipeline-prime-2026-09-10_18-05-14/BACKUP_INFO.txt
+FILE         68571  prechange/phase2d-pipeline-prime-2026-09-10_18-05-14/juggernaut_app.py
+FILE           653  golden/stable-2026-09-10_18-05-14/RESTORE_POINT.txt
+FILE         68571  golden/stable-2026-09-10_18-05-14/juggernaut_app.py
+FILE           395  prechange/phase2c-gpu-snapshot-2026-09-10_17-40-21/BACKUP_INFO.txt
+FILE         68156  prechange/phase2c-gpu-snapshot-2026-09-10_17-40-21/juggernaut_app.py
+FILE           319  prechange/phase2b-startup-telemetry-2026-09-10_17-26-59/BACKUP_INFO.txt
+FILE         66685  prechange/phase2b-startup-telemetry-2026-09-10_17-26-59/juggernaut_app.py
+FILE           942  golden/stable-2026-09-10_17-26-59/RESTORE_POINT.txt
+FILE         66685  golden/stable-2026-09-10_17-26-59/juggernaut_app.py
+FILE           450  prechange/phase2-timing-telemetry-2026-09-10_17-16-12/BACKUP_INFO.txt
+FILE         61101  prechange/phase2-timing-telemetry-2026-09-10_17-16-12/juggernaut_app.py
+FILE           421  prechange/phase1d-aspect-ratio-2026-09-10_17-08-10/BACKUP_INFO.txt
+FILE         56979  prechange/phase1d-aspect-ratio-2026-09-10_17-08-10/juggernaut_app.py
+FILE           304  prechange/phase1c-conditional-detailers-2026-09-10_17-02-10/BACKUP_INFO.txt
+FILE         55931  prechange/phase1c-conditional-detailers-2026-09-10_17-02-10/juggernaut_app.py
+FILE           587  prechange/phase1b-source-reconcile-2026-09-10_16-57-14/BACKUP_INFO.txt
+FILE         55628  prechange/phase1b-source-reconcile-2026-09-10_16-57-14/juggernaut_app.py
+FILE           316  prechange/phase1b-advanced-settings-2026-09-10_16-48-44/BACKUP_INFO.txt
+FILE         55628  prechange/phase1b-advanced-settings-2026-09-10_16-48-44/juggernaut_app.py
+FILE           312  prechange/phase1a-prompt-first-2026-09-10_16-42-37/BACKUP_INFO.txt
+FILE         55628  prechange/phase1a-prompt-first-2026-09-10_16-42-37/juggernaut_app.py
+FILE          2899  golden/stable-2026-09-10_15-55-46/RESTORE_POINT.txt
+FILE         55628  golden/stable-2026-09-10_15-55-46/juggernaut_app.py
+=== [A] download ===
+  got adetailer/.cache/huggingface/download/face_yolov9c.pt.metadata -> /tmp/xfer2/adetailer/.cache/huggingface/download/face_yolov9c.pt.metadata (125 B)
+  got adetailer/.cache/huggingface/download/face_yolov9c.pt.lock -> /tmp/xfer2/adetailer/.cache/huggingface/download/face_yolov9c.pt.lock (0 B)
+  got adetailer/.cache/huggingface/.gitignore -> /tmp/xfer2/adetailer/.cache/huggingface/.gitignore (1 B)
+downloaded 7 files from juggernaut-models:/adetailer
+  got outputs/ragnarok_1788989446_1071070471.png -> /tmp/xfer2/outputs/ragnarok_1788989446_1071070471.png (1377664 B)
+  got outputs/ragnarok_1788989429_1875822443.png -> /tmp/xfer2/outputs/ragnarok_1788989429_1875822443.png (1499285 B)
+downloaded 39 files from juggernaut-models:/outputs
+  got prechange/phase1a-prompt-first-2026-09-10_16-42-37/BACKUP_INFO.txt -> /tmp/xfer2/backups_vol/prechange/phase1a-prompt-first-2026-09-10_16-42-37/BACKUP_INFO.txt (312 B)
+  got prechange/phase1a-prompt-first-2026-09-10_16-42-37/juggernaut_app.py -> /tmp/xfer2/backups_vol/prechange/phase1a-prompt-first-2026-09-10_16-42-37/juggernaut_app.py (55628 B)
+  got golden/stable-2026-09-10_15-55-46/RESTORE_POINT.txt -> /tmp/xfer2/backups_vol/golden/stable-2026-09-10_15-55-46/RESTORE_POINT.txt (2899 B)
+  got golden/stable-2026-09-10_15-55-46/juggernaut_app.py -> /tmp/xfer2/backups_vol/golden/stable-2026-09-10_15-55-46/juggernaut_app.py (55628 B)
+downloaded 39 files from juggernaut-backups:/
+99M	/tmp/xfer2/adetailer
+2.0M	/tmp/xfer2/backups_vol
+49M	/tmp/xfer2/outputs
+=== [B] remove bogus /outputs file, upload folders ===
+removed juggernaut-models:/outputs
+uploaded /tmp/xfer2/adetailer -> juggernaut-models:/adetailer
+  DIRECTORY         4096  adetailer/.cache
+  DIRECTORY         4096  adetailer/.cache/huggingface
+  DIRECTORY         4096  adetailer/.cache/huggingface/download
+  FILE             0  adetailer/.cache/huggingface/download/face_yolov9c.pt.lock
+  FILE           125  adetailer/.cache/huggingface/download/face_yolov9c.pt.metadata
+  FILE             0  adetailer/.cache/huggingface/download/hand_yolov9c.pt.lock
+  FILE           125  adetailer/.cache/huggingface/download/hand_yolov9c.pt.metadata
+  FILE             1  adetailer/.cache/huggingface/.gitignore
+  FILE      51648019  adetailer/face_yolov9c.pt
+  FILE      51633747  adetailer/hand_yolov9c.pt
+uploaded /tmp/xfer2/outputs -> juggernaut-models:/outputs
+  FILE       1499285  outputs/ragnarok_1788989429_1875822443.png
+  FILE       1377664  outputs/ragnarok_1788989446_1071070471.png
+  FILE       1387450  outputs/ragnarok_1788989586_410956140.png
+  FILE       1458054  outputs/ragnarok_1788989607_1679353676.png
+uploaded /tmp/xfer2/backups_vol -> juggernaut-backups:/
+  DIRECTORY         4096  golden
+  DIRECTORY         4096  golden/stable-2026-09-10_15-55-46
+  FILE          2899  golden/stable-2026-09-10_15-55-46/RESTORE_POINT.txt
+  FILE         55628  golden/stable-2026-09-10_15-55-46/juggernaut_app.py
+  DIRECTORY         4096  golden/stable-2026-09-10_17-26-59
+  FILE           942  golden/stable-2026-09-10_17-26-59/RESTORE_POINT.txt
+  FILE         66685  golden/stable-2026-09-10_17-26-59/juggernaut_app.py
+  DIRECTORY         4096  golden/stable-2026-09-10_18-05-14
+  FILE           653  golden/stable-2026-09-10_18-05-14/RESTORE_POINT.txt
+  FILE         68571  golden/stable-2026-09-10_18-05-14/juggernaut_app.py
+  DIRECTORY         4096  golden/stable-2026-09-11_08-22-00
+  FILE           934  golden/stable-2026-09-11_08-22-00/RESTORE_POINT.txt
+  FILE         92265  golden/stable-2026-09-11_08-22-00/juggernaut_app.py
+  DIRECTORY         4096  prechange
+  DIRECTORY         4096  prechange/desktop-compact-2026-09-11_06-13-07
+  FILE         75101  prechange/desktop-compact-2026-09-11_06-13-07/juggernaut_app.py
+  DIRECTORY         4096  prechange/gallery-desktop-grid-2026-09-10_16-00-10
+  FILE         73921  prechange/gallery-desktop-grid-2026-09-10_16-00-10/juggernaut_app.py
+  DIRECTORY         4096  prechange/gallery-pc-single-row-2026-09-10_16-09-23
+  FILE         73891  prechange/gallery-pc-single-row-2026-09-10_16-09-23/juggernaut_app.py
+  DIRECTORY         4096  prechange/gallery-ui-dlfix-2026-09-10_15-40-28
+  FILE         73704  prechange/gallery-ui-dlfix-2026-09-10_15-40-28/juggernaut_app.py
+  DIRECTORY         4096  prechange/generate-right-top-2026-09-11_06-37-08
+  FILE         78927  prechange/generate-right-top-2026-09-11_06-37-08/juggernaut_app.py
+  DIRECTORY         4096  prechange/gpu-warm-300s-2026-09-10_13-18-34
+  FILE         68571  prechange/gpu-warm-300s-2026-09-10_13-18-34/juggernaut_app.py
+  DIRECTORY         4096  prechange/hq-preview-download-2026-09-10_15-21-28
+  FILE         68578  prechange/hq-preview-download-2026-09-10_15-21-28/juggernaut_app.py
+  DIRECTORY         4096  prechange/longprompt-b1-2026-09-11_07-52-12
+  FILE         82268  prechange/longprompt-b1-2026-09-11_07-52-12/juggernaut_app.py
+  DIRECTORY         4096  prechange/phase1a-prompt-first-2026-09-10_16-42-37
+  FILE           312  prechange/phase1a-prompt-first-2026-09-10_16-42-37/BACKUP_INFO.txt
+  FILE         55628  prechange/phase1a-prompt-first-2026-09-10_16-42-37/juggernaut_app.py
+  DIRECTORY         4096  prechange/phase1b-advanced-settings-2026-09-10_16-48-44
+  FILE           316  prechange/phase1b-advanced-settings-2026-09-10_16-48-44/BACKUP_INFO.txt
+  FILE         55628  prechange/phase1b-advanced-settings-2026-09-10_16-48-44/juggernaut_app.py
+  DIRECTORY         4096  prechange/phase1b-source-reconcile-2026-09-10_16-57-14
+  FILE           587  prechange/phase1b-source-reconcile-2026-09-10_16-57-14/BACKUP_INFO.txt
+  FILE         55628  prechange/phase1b-source-reconcile-2026-09-10_16-57-14/juggernaut_app.py
+=== [B] final listing juggernaut-models root ===
+    "filename": "adetailer",	    "size": "4.0 KiB"
+    "filename": "outputs",	    "size": "4.0 KiB"
+    "filename": "juggernaut_app_backup_v2.py",	    "size": "28.2 KiB"
+    "filename": "juggernaut_app_backup_before_progress.py",	    "size": "34.1 KiB"
+    "filename": "juggernaut_app_backup_before_gpu_selector.py",	    "size": "45.0 KiB"
+    "filename": "juggernaut_app_backup_before_gpu_warmup.py",	    "size": "46.2 KiB"
+    "filename": "juggernaut_app_backup_before_stop_time.py",	    "size": "48.4 KiB"
+    "filename": "juggernaut_app_backup_before_bn_translation.py",	    "size": "48.4 KiB"
+    "filename": "first_test.png",	    "size": "1.1 MiB"
+    "filename": "juggernaut_app.py",	    "size": "90.1 KiB"
+    "filename": "juggernautXL_ragnarokBy.safetensors",	    "size": "6.6 GiB"
 === [A] untouched check ===
 12
 ### exit=0
