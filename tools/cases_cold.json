@@ -1,0 +1,1 @@
+[{"name": "cold1", "seed": 1, "prompt": "a red apple on a wooden table, studio light", "negative": "blurry", "cfg": {"steps": 8, "width": 768, "height": 1024, "face_detailer": false, "hand_detailer": false}}]
