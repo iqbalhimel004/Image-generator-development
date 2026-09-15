@@ -1,0 +1,157 @@
+### run 34939052697 · Tue Sep 15 06:54:22 UTC 2026 · # JOB 03: copy volumes A -> B (A read-only; B: create volumes + upload). No containers, no GPU.
+/dev/root        72G   59G   14G  82% /
+=== [A] download juggernaut-models ===
+✓ Finished downloading files to local!
+
+real	0m33.634s
+user	0m11.037s
+sys	0m10.819s
+╭─ Error ──────────────────────────────────────────────────────────────────────╮
+│ [Errno 21] Is a directory: '/tmp/xfer/adetailer'                             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+=== [A] download juggernaut-backups ===
+╭─ Error ──────────────────────────────────────────────────────────────────────╮
+│ [Errno 21] Is a directory: '/tmp/xfer/backups_vol'                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
+--- local copy ---
+4.0K	/tmp/xfer/adetailer
+4.0K	/tmp/xfer/backups_vol
+1.1M	/tmp/xfer/first_test.png
+6.7G	/tmp/xfer/juggernautXL_ragnarokBy.safetensors
+92K	/tmp/xfer/juggernaut_app.py
+52K	/tmp/xfer/juggernaut_app_backup_before_bn_translation.py
+48K	/tmp/xfer/juggernaut_app_backup_before_gpu_selector.py
+48K	/tmp/xfer/juggernaut_app_backup_before_gpu_warmup.py
+36K	/tmp/xfer/juggernaut_app_backup_before_progress.py
+52K	/tmp/xfer/juggernaut_app_backup_before_stop_time.py
+32K	/tmp/xfer/juggernaut_app_backup_v2.py
+1.5M	/tmp/xfer/outputs
+total 6941788
+drwxr-xr-x  4 runner runner       4096 Sep 15 06:55 .
+drwxrwxrwt 14 root   root         4096 Sep 15 06:55 ..
+drwxr-xr-x  2 runner runner       4096 Sep 15 06:55 adetailer
+drwxr-xr-x  2 runner runner       4096 Sep 15 06:55 backups_vol
+-rw-r--r--  1 runner runner    1141311 Sep 15 06:55 first_test.png
+-rw-r--r--  1 runner runner 7105350162 Sep 15 06:54 juggernautXL_ragnarokBy.safetensors
+-rw-r--r--  1 runner runner      92265 Sep 15 06:55 juggernaut_app.py
+-rw-r--r--  1 runner runner      49583 Sep 15 06:55 juggernaut_app_backup_before_bn_translation.py
+-rw-r--r--  1 runner runner      46105 Sep 15 06:55 juggernaut_app_backup_before_gpu_selector.py
+-rw-r--r--  1 runner runner      47311 Sep 15 06:55 juggernaut_app_backup_before_gpu_warmup.py
+-rw-r--r--  1 runner runner      34907 Sep 15 06:55 juggernaut_app_backup_before_progress.py
+-rw-r--r--  1 runner runner      49583 Sep 15 06:55 juggernaut_app_backup_before_stop_time.py
+-rw-r--r--  1 runner runner      28905 Sep 15 06:55 juggernaut_app_backup_v2.py
+-rw-r--r--  1 runner runner    1499285 Sep 15 06:55 outputs
+=== [B] create volumes + upload ===
+Created Volume 'juggernaut-models' in environment ''. 
+
+Code example:
+
+                                                                                
+@app.function(volumes={"/my_vol": modal.Volume.from_name("juggernaut-models")}) 
+def some_func():                                                                
+    os.listdir("/my_vol")                                                       
+                                                                                
+Created Volume 'juggernaut-backups' in environment ''. 
+
+Code example:
+
+                                                                                
+@app.function(volumes={"/my_vol": modal.Volume.from_name("juggernaut-backups")})
+def some_func():                                                                
+    os.listdir("/my_vol")                                                       
+                                                                                
+✓ Uploaded file '/tmp/xfer/juggernautXL_ragnarokBy.safetensors' to 
+'/juggernautXL_ragnarokBy.safetensors'
+
+real	0m18.511s
+user	0m6.772s
+sys	0m1.210s
+✓ Uploaded directory '/tmp/xfer/adetailer' to '/adetailer'
+✓ Uploaded file '/tmp/xfer/outputs' to '/outputs'
+✓ Uploaded file '/tmp/xfer/juggernaut_app.py' to '/juggernaut_app.py'
+✓ Uploaded file '/tmp/xfer/first_test.png' to '/first_test.png'
+'/juggernaut_app_backup_before_bn_translation.py'
+'/juggernaut_app_backup_before_stop_time.py'
+'/juggernaut_app_backup_before_gpu_warmup.py'
+'/juggernaut_app_backup_before_gpu_selector.py'
+'/juggernaut_app_backup_before_progress.py'
+'/juggernaut_app_backup_v2.py'
+=== [B] verify ===
+[
+  {
+    "filename": "juggernaut_app_backup_v2.py",
+    "type": "file",
+    "created_modified": "2026-09-15 06:55 UTC",
+    "size": "28.2 KiB"
+  },
+  {
+    "filename": "juggernaut_app_backup_before_progress.py",
+    "type": "file",
+    "created_modified": "2026-09-15 06:55 UTC",
+    "size": "34.1 KiB"
+  },
+  {
+    "filename": "juggernaut_app_backup_before_gpu_selector.py",
+    "type": "file",
+    "created_modified": "2026-09-15 06:55 UTC",
+    "size": "45.0 KiB"
+  },
+  {
+    "filename": "juggernaut_app_backup_before_gpu_warmup.py",
+    "type": "file",
+    "created_modified": "2026-09-15 06:55 UTC",
+    "size": "46.2 KiB"
+  },
+  {
+    "filename": "juggernaut_app_backup_before_stop_time.py",
+    "type": "file",
+    "created_modified": "2026-09-15 06:55 UTC",
+    "size": "48.4 KiB"
+  },
+  {
+    "filename": "juggernaut_app_backup_before_bn_translation.py",
+    "type": "file",
+    "created_modified": "2026-09-15 06:55 UTC",
+    "size": "48.4 KiB"
+  },
+  {
+    "filename": "first_test.png",
+    "type": "file",
+    "created_modified": "2026-09-15 06:55 UTC",
+    "size": "1.1 MiB"
+  },
+  {
+    "filename": "juggernaut_app.py",
+    "type": "file",
+    "created_modified": "2026-09-15 06:55 UTC",
+    "size": "90.1 KiB"
+  },
+  {
+    "filename": "outputs",
+    "type": "file",
+    "created_modified": "2026-09-15 06:55 UTC",
+    "size": "1.4 MiB"
+  },
+  {
+    "filename": "juggernautXL_ragnarokBy.safetensors",
+    "type": "file",
+    "created_modified": "2026-09-15 06:55 UTC",
+    "size": "6.6 GiB"
+  }
+]
+╭─ Error ──────────────────────────────────────────────────────────────────────╮
+│ No such file or directory                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+[]
+=== [A] untouched check ===
+12
+### exit=0
