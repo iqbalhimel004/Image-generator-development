@@ -1,8 +1,17 @@
-### run 34961739601 · Tue Sep 15 11:09:28 UTC 2026 · # JOB 17: [B] final golden backup of the deployed realism version + status. Read-only otherwise. A untouched.
-uploaded /tmp/golden/stable-2026-09-15_11-09-28 -> juggernaut-backups:/golden/stable-2026-09-15_11-09-28
-  FILE           356  golden/stable-2026-09-15_11-09-28/RESTORE_POINT.txt
-  FILE        111048  golden/stable-2026-09-15_11-09-28/juggernaut_app.py
-=== golden snapshots in B ===
+### run 34964378809 · Tue Sep 15 11:38:50 UTC 2026 · # JOB 18: [B] golden backup (pre-hint version) -> deploy Gemini-hint + dedupe version -> stop stale containers. A untouched.
+downloaded 1 files from juggernaut-models:/juggernaut_app.py
+uploaded /tmp/golden/stable-2026-09-15_11-38-50 -> juggernaut-backups:/golden/stable-2026-09-15_11-38-50
+  FILE           153  golden/stable-2026-09-15_11-38-50/RESTORE_POINT.txt
+  FILE        111048  golden/stable-2026-09-15_11-38-50/juggernaut_app.py
+syntax OK
+✓ App deployed in 2.046s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+stopping ta-01M2JD8QBGAVJGYF9KHBQBRZ2R
+=== golden snapshots ===
+FILE           153  golden/stable-2026-09-15_11-38-50/RESTORE_POINT.txt
 FILE           356  golden/stable-2026-09-15_11-09-28/RESTORE_POINT.txt
 FILE           142  golden/stable-2026-09-15_11-01-29/RESTORE_POINT.txt
 FILE           116  golden/stable-2026-09-15_10-48-45/RESTORE_POINT.txt
@@ -12,15 +21,4 @@ FILE          2899  golden/stable-2026-09-10_15-55-46/RESTORE_POINT.txt
 FILE           942  golden/stable-2026-09-10_17-26-59/RESTORE_POINT.txt
 FILE           653  golden/stable-2026-09-10_18-05-14/RESTORE_POINT.txt
 FILE           934  golden/stable-2026-09-11_08-22-00/RESTORE_POINT.txt
-=== apps ===
-│ ap-8OVbmbQhTOfWP5uW6giLRa │ gemini-prob… │ stopped  │ 0     │ 2026-09-15   │ 2
-│                           │              │          │       │ 09:46 UTC    │ 0
-│ ap-jbpDIFVV9xrmUekCymk4y6 │ gemini-prob… │ stopped  │ 0     │ 2026-09-15   │ 2
-│                           │              │          │       │ 09:43 UTC    │ 0
-└───────────────────────────┴──────────────┴──────────┴───────┴──────────────┴──
-=== containers ===
-│                               │                           │                  │
-│ ta-01M2JBNTM4FADVCNSV6MX3HT4R │ ap-L4Dce4S9kDiU4mEKgzaygb │ juggernaut-ragn… │
-│                               │                           │                  │
-└───────────────────────────────┴───────────────────────────┴──────────────────┴
 ### exit=0
