@@ -1,0 +1,30 @@
+### run 34971338147 · Tue Sep 15 12:51:31 UTC 2026 · # JOB 23: [B] measure cold start twice on the SAME deployed version (no deploy). Read-only + 2 tiny test images. A untouched.
+=== previous startup timings / snapshot messages in logs ===
+=== cold start #1 (first run after deploy) ===
+     1% Preparing GPU
+   done 768x1024 seed=1 in 113.3s
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 113.3}]
+=== cold start #2 (same version, container stopped in between) ===
+stopped ta-01M2JHZE8KDEM2XKKECKPBHE4R
+     1% Preparing GPU
+   done 768x1024 seed=1 in 20.6s
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 20.6}]
+=== startup timing lines after the two runs ===
+Creating GPU memory snapshot for Function.
+JUGGERNAUT_STARTUP_TIMING stage=python_imports seconds=7.262
+JUGGERNAUT_STARTUP_TIMING stage=detector_paths seconds=0.001
+JUGGERNAUT_STARTUP_TIMING stage=yolo_init seconds=0.694
+JUGGERNAUT_STARTUP_TIMING stage=sdxl_from_single_file seconds=5.846
+JUGGERNAUT_STARTUP_TIMING stage=cuda_transfer seconds=2.797
+JUGGERNAUT_STARTUP_TIMING stage=base_scheduler_setup seconds=0.332
+JUGGERNAUT_STARTUP_TIMING stage=img2img_setup seconds=0.003
+JUGGERNAUT_STARTUP_TIMING stage=nmkd_checksum seconds=0.221
+JUGGERNAUT_STARTUP_TIMING stage=nmkd_model_load seconds=0.547
+JUGGERNAUT_STARTUP_TIMING total=17.703s python_imports=7.262s detector_paths=0.001s yolo_init=0.694s sdxl_from_single_file=5.846s cuda_transfer=2.797s base_scheduler_setup=0.332s img2img_setup=0.003s nmkd_checksum=0.221s nmkd_model_load=0.547s
+Snapshot created. Restoring Function from memory snapshot.
+Restoring Function from memory snapshot.
+JUGGERNAUT_SNAPSHOT_RUNTIME_READY
+Restoring Function from memory snapshot.
+JUGGERNAUT_SNAPSHOT_RUNTIME_READY
+stopped ta-01M2JJ3J8EHK2RYAY5FQTE7ETR
+### exit=0
