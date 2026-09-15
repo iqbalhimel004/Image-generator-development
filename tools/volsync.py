@@ -34,6 +34,8 @@ elif cmd == "download":
         if e.type.name != "FILE":
             continue
         rel = e.path[len(remote.strip('/')):].lstrip('/') if e.path.startswith(remote.strip('/')) else e.path
+        if not rel:  # remote itself is a single file
+            rel = os.path.basename(e.path)
         dst = os.path.join(local, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, "wb") as f:

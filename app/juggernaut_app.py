@@ -3154,6 +3154,8 @@ def web():
             "cfg": 3.5,
             "upscale": 1.0,
             "detail_steps": 8,
+            "hires_refine": False,
+            "realism_preset": False,
         },
 
         "Highest Quality": {
@@ -3163,6 +3165,21 @@ def web():
             "cfg": 3.5,
             "upscale": 1.5,
             "detail_steps": 12,
+            "hires_refine": False,
+            "realism_preset": False,
+        },
+
+        # Highest Quality + Hires Refine (texture re-render after upscale)
+        # + Realism prompt preset (RAW-photo look). ~45 s per image on L4.
+        "Ultra Realistic": {
+            "width": 832,
+            "height": 1216,
+            "steps": 34,
+            "cfg": 3.5,
+            "upscale": 1.5,
+            "detail_steps": 12,
+            "hires_refine": True,
+            "realism_preset": True,
         },
     }
 
@@ -3178,6 +3195,8 @@ def web():
             preset["cfg"],
             preset["upscale"],
             preset["detail_steps"],
+            preset["hires_refine"],
+            preset["realism_preset"],
         )
 
 
@@ -3467,9 +3486,14 @@ def web():
                     choices=[
                         "Fast",
                         "Highest Quality",
+                        "Ultra Realistic",
                     ],
                     value="Fast",
                     label="Generation Mode",
+                    info=(
+                        "Ultra Realistic = Highest Quality + "
+                        "Hires Refine + Realism preset (~45s/image)"
+                    ),
                 )
 
                 gpu_choice = gr.Dropdown(
@@ -3590,6 +3614,7 @@ def web():
                         )
                         use_fixed_vae = gr.Checkbox(
                             value=False,
+                            visible=False,
                             label="VAE fp16-fix",
                             info="রং/কনট্রাস্ট ও ছোট আর্টিফ্যাক্ট উন্নতির চেষ্টা",
                         )
@@ -3647,6 +3672,8 @@ def web():
                         cfg,
                         upscale_factor,
                         detail_steps,
+                        hires_refine,
+                        realism_preset,
                     ],
                     queue=False,
                 )
