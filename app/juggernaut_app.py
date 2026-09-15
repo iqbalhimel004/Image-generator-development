@@ -3496,16 +3496,32 @@ def web():
             margin-bottom: 0 !important;
         }
 
+        /* Prompt boxes auto-grow with content (Gradio autogrow),
+           capped so very long prompts scroll instead of pushing
+           the layout; mobile keeps Gradio defaults. */
         #prompt_box textarea {
             min-height: 96px !important;
-            height: 96px !important;
-            max-height: 96px !important;
+            max-height: 22em !important;
+            overflow-y: auto !important;
         }
 
         #negative_box textarea {
             min-height: 62px !important;
-            height: 62px !important;
-            max-height: 62px !important;
+            max-height: 16em !important;
+            overflow-y: auto !important;
+        }
+
+        #face_prompt_box textarea,
+        #hand_prompt_box textarea {
+            min-height: 56px !important;
+            max-height: 10em !important;
+            overflow-y: auto !important;
+        }
+
+        #generation_info_box textarea {
+            min-height: 96px !important;
+            max-height: 28em !important;
+            overflow-y: auto !important;
         }
 
         #generate_button {
@@ -4033,6 +4049,7 @@ def web():
                 face_prompt = gr.Textbox(
                     label="Face Detail Prompt",
                     lines=2,
+                    elem_id="face_prompt_box",
                     value=(
                         "realistic youthful adult face, "
                         "neutral natural skin tone, "
@@ -4046,6 +4063,7 @@ def web():
                 hand_prompt = gr.Textbox(
                     label="Hand Detail Prompt",
                     lines=2,
+                    elem_id="hand_prompt_box",
                     visible=False,
                     value=(
                         "realistic human hands, "
@@ -4154,7 +4172,10 @@ def web():
                 )
 
                 generation_info = gr.Textbox(
-                    label="Used Seeds / Actual Settings"
+                    label="Used Seeds / Actual Settings",
+                    lines=4,
+                    max_lines=30,
+                    elem_id="generation_info_box"
                 )
 
 
