@@ -1,24 +1,66 @@
-### run 34964378809 · Tue Sep 15 11:38:50 UTC 2026 · # JOB 18: [B] golden backup (pre-hint version) -> deploy Gemini-hint + dedupe version -> stop stale containers. A untouched.
-downloaded 1 files from juggernaut-models:/juggernaut_app.py
-uploaded /tmp/golden/stable-2026-09-15_11-38-50 -> juggernaut-backups:/golden/stable-2026-09-15_11-38-50
-  FILE           153  golden/stable-2026-09-15_11-38-50/RESTORE_POINT.txt
-  FILE        111048  golden/stable-2026-09-15_11-38-50/juggernaut_app.py
-syntax OK
-✓ App deployed in 2.046s! 🎉
-
-View Deployment: 
-https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
-✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
-stopping ta-01M2JD8QBGAVJGYF9KHBQBRZ2R
-=== golden snapshots ===
-FILE           153  golden/stable-2026-09-15_11-38-50/RESTORE_POINT.txt
-FILE           356  golden/stable-2026-09-15_11-09-28/RESTORE_POINT.txt
-FILE           142  golden/stable-2026-09-15_11-01-29/RESTORE_POINT.txt
-FILE           116  golden/stable-2026-09-15_10-48-45/RESTORE_POINT.txt
-FILE           115  golden/stable-2026-09-15_10-35-12/RESTORE_POINT.txt
-FILE           316  golden/stable-2026-09-15_08-39-23/RESTORE_POINT.txt
-FILE          2899  golden/stable-2026-09-10_15-55-46/RESTORE_POINT.txt
-FILE           942  golden/stable-2026-09-10_17-26-59/RESTORE_POINT.txt
-FILE           653  golden/stable-2026-09-10_18-05-14/RESTORE_POINT.txt
-FILE           934  golden/stable-2026-09-11_08-22-00/RESTORE_POINT.txt
+### run 34964845700 · Tue Sep 15 11:43:53 UTC 2026 · # JOB 19: [B] read app logs for the last error (read-only). A untouched.
+   POST /gradio_api/run/predict -> 200 OK  (duration: 302.7 ms, execution: 198.7 ms)
+   POST /gradio_api/run/predict -> 200 OK  (duration: 331.3 ms, execution: 153.1 ms)
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/site-packages/gradio/queueing.py", line 759, in process_events
+    response = await route_utils.call_process_api(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/route_utils.py", line 354, in call_process_api
+    output = await app.get_blocks().process_api(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/blocks.py", line 2116, in process_api
+    result = await self.call_function(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/blocks.py", line 1635, in call_function
+    prediction = await utils.async_iteration(iterator)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+--
+               ^^^^^^^^^^^^^^
+  File "/root/juggernaut_app.py", line 2372, in generate_stream
+    raise gr.Error("Prompt লিখুন।")
+gradio.exceptions.Error: 'Prompt লিখুন।'
+   POST /gradio_api/queue/join -> 200 OK  (duration: 360.5 ms, execution: 256.9 ms)
+    GET /static/fonts/IBMPlexMono/IBMPlexMono-Regular.woff2 -> 200 OK  (duration: 319.6 ms, execution: 179.9 ms)
+    GET /gradio_api/queue/data -> 200 OK  (duration: 273.5 ms, execution: 164.2 ms)
+=== last 40 raw lines ===
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/site-packages/gradio/queueing.py", line 759, in process_events
+    response = await route_utils.call_process_api(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/route_utils.py", line 354, in call_process_api
+    output = await app.get_blocks().process_api(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/blocks.py", line 2116, in process_api
+    result = await self.call_function(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/blocks.py", line 1635, in call_function
+    prediction = await utils.async_iteration(iterator)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/utils.py", line 760, in async_iteration
+    return await anext(iterator)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/utils.py", line 751, in __anext__
+    return await anyio.to_thread.run_sync(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/anyio/to_thread.py", line 65, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 2706, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 1100, in run
+    result = context.run(func, *args)
+             ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/utils.py", line 734, in run_sync_iterator_async
+    return next(iterator)
+           ^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/utils.py", line 898, in gen_wrapper
+    response = next(iterator)
+               ^^^^^^^^^^^^^^
+  File "/root/juggernaut_app.py", line 2372, in generate_stream
+    raise gr.Error("Prompt লিখুন।")
+gradio.exceptions.Error: 'Prompt লিখুন।'
+   POST /gradio_api/queue/join -> 200 OK  (duration: 360.5 ms, execution: 256.9 ms)
+    GET /static/fonts/IBMPlexMono/IBMPlexMono-Regular.woff2 -> 200 OK  (duration: 319.6 ms, execution: 179.9 ms)
+    GET /gradio_api/queue/data -> 200 OK  (duration: 273.5 ms, execution: 164.2 ms)
 ### exit=0
