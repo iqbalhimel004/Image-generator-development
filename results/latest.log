@@ -1,59 +1,152 @@
-### run 34998853829 · Tue Sep 15 17:03:41 UTC 2026 · # JOB 29: [B] golden backup -> deploy inpainting version -> stop stale containers -> worker inpaint test (4 cases). A untouched.
-downloaded 1 files from juggernaut-models:/juggernaut_app.py
-  FILE           113  golden/stable-2026-09-15_17-03-42/RESTORE_POINT.txt
-  FILE        131478  golden/stable-2026-09-15_17-03-42/juggernaut_app.py
-syntax OK
-├── 🔨 Created function BengaliTranslator.*.
-└── 🔨 Created function Model.*.
-✓ App deployed in 2.455s! 🎉
-
-View Deployment: 
-https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
-✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
-=== inpaint worker test ===
-source (1248, 1824)
-     2% Preparing inpaint
-    10% Inpainting 776x1024 - strength 0.60
-    80% Inpaint complete
-    94% Compositing
-   100% Complete
-=== saree_green done in 141.4s
-     2% Preparing inpaint
-    10% Inpainting 776x1024 - strength 0.85
-    80% Inpaint complete
-    94% Compositing
-   100% Complete
-=== saree_blue_strong done in 14.3s
-     2% Preparing inpaint
-    10% Inpainting 1024x872 - strength 1.00
-    80% Inpaint complete
-    94% Compositing
-   100% Complete
-=== add_sunglasses done in 18.7s
-     2% Preparing inpaint
-    10% Inpainting 416x1024 - strength 1.00
-    80% Inpaint complete
-    94% Compositing
-   100% Complete
-=== bg_left_basket done in 11.4s
-INDEX: [{"name": "saree_green", "seconds": 141.4, "prompt": "deep emerald green silk saree with a thin golden zari border, natural fabric folds, soft daylight", "strength": 0.6, "blur": 12, "pad": 64, "mask": [0.22, 0.42, 0.8, 1.0]}, {"name": "saree_blue_strong", "seconds": 14.3, "prompt": "royal blue cotton saree with white block-print pattern, natural fabric folds, soft daylight", "strength": 0.85, "blur": 12, "pad": 64, "mask": [0.22, 0.42, 0.8, 1.0]}, {"name": "add_sunglasses", "seconds": 18.7, "prompt": "black aviator sunglasses on her face, realistic reflections, photo", "strength": 1.0, "blur": 8, "pad": 96, "mask": [0.42, 0.2, 0.62, 0.3]}, {"name": "bg_left_basket", "seconds": 11.4, "prompt": "a wooden cart stacked with ripe mangoes at a street market, soft daylight", "strength": 1.0, "blur": 16, "pad": 96, "mask": [0.0, 0.55, 0.22, 1.0]}]
-
-real	3m13.078s
-user	0m6.176s
-sys	0m0.135s
-  FILE       3265418  outputs/realism_bench/06_inpaint/saree_green.png
-  FILE        443425  outputs/realism_bench/06_inpaint/saree_green_sheet.jpg
-total 1864
-drwxr-xr-x 2 runner runner   4096 Sep 15 17:07 .
-drwxr-xr-x 8 runner runner   4096 Sep 15 17:04 ..
--rw-r--r-- 1 runner runner 479515 Sep 15 17:07 add_sunglasses_sheet.jpg
--rw-r--r-- 1 runner runner 494638 Sep 15 17:07 bg_left_basket_sheet.jpg
--rw-r--r-- 1 runner runner    990 Sep 15 17:07 index.json
--rw-r--r-- 1 runner runner 470464 Sep 15 17:06 saree_blue_strong_sheet.jpg
--rw-r--r-- 1 runner runner 443425 Sep 15 17:06 saree_green_sheet.jpg
-=== logs ===
-JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=853x1122 work=776x1024 strength=0.60 blur=12 pad=64 steps=34 cfg=4
-JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=853x1122 work=776x1024 strength=0.85 blur=12 pad=64 steps=34 cfg=4
-JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=442x376 work=1024x872 strength=1.00 blur=8 pad=96 steps=34 cfg=4
-JUGGERNAUT_INPAINT model=RealVisXL V5.0 crop=371x917 work=416x1024 strength=1.00 blur=16 pad=96 steps=34 cfg=4
+### run 35003157517 · Tue Sep 15 17:44:51 UTC 2026 · # JOB 30: [B] read app logs around inpaint attempts (read-only). A untouched.
+    async for result in gen:
+  File "/pkg/modal/_runtime/asgi.py", line 227, in fn
+    app_task.result()  # consume/raise exceptions if there are any!
+    ^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/fastapi/applications.py", line 1163, in __call__
+    await super().__call__(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/applications.py", line 107, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    raise exc
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/base.py", line 198, in __call__
+    raise app_exc
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/base.py", line 144, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/routing.py", line 716, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/routing.py", line 2734, in app
+    await route.handle(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/routing.py", line 462, in handle
+    await self.app(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/applications.py", line 1163, in __call__
+    await super().__call__(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/applications.py", line 107, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    raise exc
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/usr/local/lib/python3.12/site-packages/gradio/brotli_middleware.py", line 74, in __call__
+    return await self.app(scope, receive, send)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/route_utils.py", line 888, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/usr/local/lib/python3.12/site-packages/gradio/route_utils.py", line 904, in simple_response
+    await self.app(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/routing.py", line 716, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/routing.py", line 2734, in app
+    await route.handle(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/routing.py", line 1780, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/routing.py", line 2789, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/routing.py", line 1800, in _handle_selected
+--
+  File "/usr/local/lib/python3.12/site-packages/starlette/requests.py", line 245, in stream
+    raise ClientDisconnect()
+starlette.requests.ClientDisconnect
+Traceback (most recent call last):
+  File "/pkg/modal/_runtime/container_io_manager.py", line 987, in handle_input_exception
+    yield
+  File "/pkg/modal/_container_entrypoint.py", line 143, in run_input_async
+    async for value in gen:
+  File "/pkg/modal/_runtime/container_io_manager.py", line 316, in call_generator_async
+    async for result in gen:
+  File "/pkg/modal/_runtime/asgi.py", line 227, in fn
+    app_task.result()  # consume/raise exceptions if there are any!
+    ^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/fastapi/applications.py", line 1163, in __call__
+    await super().__call__(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/applications.py", line 107, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    raise exc
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/base.py", line 198, in __call__
+    raise app_exc
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/base.py", line 144, in coro
+    await self.app(scope, receive_or_disconnect, send_no_error)
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/routing.py", line 716, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/routing.py", line 2734, in app
+    await route.handle(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/routing.py", line 462, in handle
+    await self.app(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/applications.py", line 1163, in __call__
+    await super().__call__(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/applications.py", line 107, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 186, in __call__
+    raise exc
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "/usr/local/lib/python3.12/site-packages/gradio/brotli_middleware.py", line 74, in __call__
+    return await self.app(scope, receive, send)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/gradio/route_utils.py", line 888, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "/usr/local/lib/python3.12/site-packages/gradio/route_utils.py", line 904, in simple_response
+    await self.app(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "/usr/local/lib/python3.12/site-packages/starlette/_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/middleware/asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/starlette/routing.py", line 716, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/routing.py", line 2734, in app
+    await route.handle(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/routing.py", line 1780, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/routing.py", line 2789, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "/usr/local/lib/python3.12/site-packages/fastapi/routing.py", line 1800, in _handle_selected
+--
+  File "/usr/local/lib/python3.12/site-packages/starlette/requests.py", line 245, in stream
+    raise ClientDisconnect()
+starlette.requests.ClientDisconnect
+   POST /gradio_api/upload -> 500 Internal Server Error  (duration: 40.5 s, execution: 40.4 s)
+   POST /gradio_api/upload -> 500 Internal Server Error  (duration: 41.3 s, execution: 41.2 s)
+    GET /manifest.json -> 401 Unauthorized  (duration: 215.5 ms, execution: 96.3 ms)
+    GET /theme.css -> 401 Unauthorized  (duration: 238.9 ms, execution: 102.8 ms)
+Task was destroyed but it is pending!
+task: <Task pending name='Task-27' coro=<delete_files_on_schedule() running at /usr/local/lib/python3.12/site-packages/gradio/route_utils.py:964> wait_for=<Future pending cb=[Task.task_wakeup()]>>
+Task was destroyed but it is pending!
+task: <Task pending name='Task-26' coro=<_delete_state() running at /usr/local/lib/python3.12/site-packages/gradio/route_utils.py:984> wait_for=<Future pending cb=[Task.task_wakeup()]>>
+Task was destroyed but it is pending!
+task: <Task pending name='Task-29' coro=<Queue.start_progress_updates() running at /usr/local/lib/python3.12/site-packages/gradio/queueing.py:492> wait_for=<Future pending cb=[Task.task_wakeup()]>>
+Task was destroyed but it is pending!
+task: <Task pending name='Task-28' coro=<Queue.start_processing() running at /usr/local/lib/python3.12/site-packages/gradio/queueing.py:442> wait_for=<Future pending cb=[Task.task_wakeup()]>>
 ### exit=0
