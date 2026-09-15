@@ -1,0 +1,1235 @@
+
+import modal
+
+APP_NAME = "juggernaut-ragnarok-web"
+
+UI_USER = "iqbal"
+UI_PASSWORD = "Iqbal-RAG-9fK2mQ7vL4"
+
+app = modal.App(APP_NAME)
+model_volume = modal.Volume.from_name("juggernaut-models")
+
+
+# ============================================================
+# BUILD: NMKD UPSCALER
+# ============================================================
+
+def download_nmkd():
+    from huggingface_hub import hf_hub_download
+
+    hf_hub_download(
+        repo_id="gemasai/4x_NMKD-Siax_200k",
+        filename="4x_NMKD-Siax_200k.pth",
+        local_dir="/opt/upscalers",
+    )
+
+
+# ============================================================
+# GPU IMAGE
+# ============================================================
+
+gpu_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install(
+        "libgl1",
+        "libglib2.0-0",
+    )
+    .pip_install(
+        "torch==2.8.0",
+        "torchvision==0.23.0",
+        "diffusers==0.35.1",
+        "transformers==4.56.0",
+        "tokenizers==0.22.0",
+        "huggingface-hub==0.36.0",
+        "accelerate==1.10.1",
+        "safetensors",
+        "ultralytics==8.4.146",
+        "spandrel==0.4.2",
+        "Pillow",
+        "numpy",
+    )
+    .run_function(download_nmkd)
+)
+
+
+# ============================================================
+# WEB IMAGE
+# ============================================================
+
+web_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install(
+        "gradio==5.49.1",
+        "Pillow",
+    )
+)
+
+
+# ============================================================
+# GPU WORKER
+# ============================================================
+
+@app.cls(
+    image=gpu_image,
+    gpu="L4",
+    cpu=4.0,
+    memory=16384,
+    volumes={"/models": model_volume},
+    min_containers=0,
+    max_containers=1,
+    scaledown_window=60,
+    timeout=1200,
+    startup_timeout=900,
+)
+class Model:
+
+    @modal.enter()
+    def load(self):
+
+        import hashlib
+        import os
+        import torch
+
+        from ultralytics import YOLO
+        from huggingface_hub import hf_hub_download
+
+        from diffusers import (
+            StableDiffusionXLPipeline,
+            StableDiffusionXLImg2ImgPipeline,
+            DPMSolverMultistepScheduler,
+        )
+
+        from spandrel import (
+            ImageModelDescriptor,
+            ModelLoader,
+        )
+
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.set_float32_matmul_precision("high")
+
+        model_path = (
+            "/models/juggernautXL_ragnarokBy.safetensors"
+        )
+
+        if not os.path.isfile(model_path):
+            raise FileNotFoundError(
+                f"Juggernaut checkpoint not found: {model_path}"
+            )
+
+        # ----------------------------------------
+        # ADetailer detector paths
+        # ----------------------------------------
+
+        def detector_path(filename):
+
+            permanent = f"/models/adetailer/{filename}"
+
+            if os.path.isfile(permanent):
+                return permanent
+
+            return hf_hub_download(
+                repo_id="Bingsu/adetailer",
+                filename=filename,
+                local_dir="/tmp/adetailer",
+            )
+
+        face_path = detector_path(
+            "face_yolov9c.pt"
+        )
+
+        hand_path = detector_path(
+            "hand_yolov9c.pt"
+        )
+
+        self.face_detector = YOLO(face_path)
+        self.hand_detector = YOLO(hand_path)
+
+        # ----------------------------------------
+        # Juggernaut SDXL
+        # ----------------------------------------
+
+        print("Loading Juggernaut Ragnarok...")
+
+        self.pipe = (
+            StableDiffusionXLPipeline.from_single_file(
+                model_path,
+                config=(
+                    "stabilityai/"
+                    "stable-diffusion-xl-base-1.0"
+                ),
+                torch_dtype=torch.float16,
+                use_safetensors=True,
+            )
+        )
+
+        self.pipe = self.pipe.to("cuda")
+
+        self.pipe.text_encoder.to(
+            device="cuda",
+            dtype=torch.float16,
+        )
+
+        self.pipe.text_encoder_2.to(
+            device="cuda",
+            dtype=torch.float16,
+        )
+
+        self.pipe.scheduler = (
+            DPMSolverMultistepScheduler.from_config(
+                self.pipe.scheduler.config,
+                algorithm_type="sde-dpmsolver++",
+                use_karras_sigmas=True,
+            )
+        )
+
+        self.pipe.enable_vae_tiling()
+
+        # Same components reused for detailer img2img
+        self.img2img = (
+            StableDiffusionXLImg2ImgPipeline(
+                **self.pipe.components
+            )
+        )
+
+        self.img2img.scheduler = (
+            DPMSolverMultistepScheduler.from_config(
+                self.img2img.scheduler.config,
+                algorithm_type="sde-dpmsolver++",
+                use_karras_sigmas=True,
+            )
+        )
+
+        self.img2img.enable_vae_tiling()
+
+        # ----------------------------------------
+        # NMKD Siax upscaler
+        # ----------------------------------------
+
+        upscaler_path = (
+            "/opt/upscalers/"
+            "4x_NMKD-Siax_200k.pth"
+        )
+
+        expected_sha256 = (
+            "560424d9f68625713fc47e9e7289a98a"
+            "abe1d744e1cd6a9ae5a35e9957fd127e"
+        )
+
+        sha = hashlib.sha256()
+
+        with open(upscaler_path, "rb") as f:
+            while True:
+                chunk = f.read(1024 * 1024)
+                if not chunk:
+                    break
+                sha.update(chunk)
+
+        actual = sha.hexdigest()
+
+        if actual != expected_sha256:
+            raise RuntimeError(
+                "NMKD upscaler checksum failed."
+            )
+
+        self.upscaler = (
+            ModelLoader().load_from_file(
+                upscaler_path
+            )
+        )
+
+        if not isinstance(
+            self.upscaler,
+            ImageModelDescriptor,
+        ):
+            raise RuntimeError(
+                "NMKD file is not a supported "
+                "image-to-image upscaler."
+            )
+
+        self.upscale_factor = int(
+            self.upscaler.scale
+        )
+
+        print(
+            "READY: Juggernaut + ADetailer + NMKD"
+        )
+
+
+    # ========================================================
+    # DETAILER HELPERS
+    # ========================================================
+
+    def expand_box(
+        self,
+        box,
+        image_width,
+        image_height,
+        padding,
+    ):
+
+        x1, y1, x2, y2 = box
+
+        w = x2 - x1
+        h = y2 - y1
+
+        x1 -= w * padding
+        x2 += w * padding
+        y1 -= h * padding
+        y2 += h * padding
+
+        return (
+            max(0, int(x1)),
+            max(0, int(y1)),
+            min(image_width, int(x2)),
+            min(image_height, int(y2)),
+        )
+
+
+    def feather_paste(
+        self,
+        base,
+        enhanced,
+        box,
+    ):
+
+        from PIL import (
+            Image,
+            ImageDraw,
+            ImageFilter,
+        )
+
+        x1, y1, x2, y2 = box
+
+        width = x2 - x1
+        height = y2 - y1
+
+        enhanced = enhanced.resize(
+            (width, height),
+            Image.Resampling.LANCZOS,
+        )
+
+        edge = max(
+            6,
+            min(
+                24,
+                width // 8,
+                height // 8,
+            ),
+        )
+
+        mask = Image.new(
+            "L",
+            (width, height),
+            0,
+        )
+
+        draw = ImageDraw.Draw(mask)
+
+        draw.rectangle(
+            (
+                edge,
+                edge,
+                max(edge, width - edge - 1),
+                max(edge, height - edge - 1),
+            ),
+            fill=255,
+        )
+
+        mask = mask.filter(
+            ImageFilter.GaussianBlur(
+                edge / 2
+            )
+        )
+
+        base.paste(
+            enhanced,
+            (x1, y1),
+            mask,
+        )
+
+        return base
+
+
+    def detail_regions(
+        self,
+        image,
+        detector,
+        prompt,
+        negative_prompt,
+        confidence,
+        strength,
+        steps,
+        cfg,
+        seed,
+        padding,
+        max_regions,
+    ):
+
+        import torch
+        from PIL import Image
+
+        prediction = detector.predict(
+            source=image,
+            conf=float(confidence),
+            device="cpu",
+            verbose=False,
+        )[0]
+
+        if prediction.boxes is None:
+            return image
+
+        boxes = (
+            prediction.boxes.xyxy
+            .cpu()
+            .tolist()
+        )
+
+        if not boxes:
+            return image
+
+        boxes = sorted(
+            boxes,
+            key=lambda b:
+                (b[2] - b[0])
+                * (b[3] - b[1]),
+            reverse=True,
+        )[:int(max_regions)]
+
+        result = image.copy()
+
+        for index, raw_box in enumerate(boxes):
+
+            box = self.expand_box(
+                raw_box,
+                result.width,
+                result.height,
+                padding,
+            )
+
+            x1, y1, x2, y2 = box
+
+            crop = result.crop(box)
+
+            if (
+                crop.width < 32
+                or crop.height < 32
+            ):
+                continue
+
+            scale = (
+                640
+                / max(
+                    crop.width,
+                    crop.height,
+                )
+            )
+
+            target_w = int(
+                round(
+                    crop.width
+                    * scale
+                    / 64
+                )
+                * 64
+            )
+
+            target_h = int(
+                round(
+                    crop.height
+                    * scale
+                    / 64
+                )
+                * 64
+            )
+
+            target_w = min(
+                768,
+                max(256, target_w),
+            )
+
+            target_h = min(
+                768,
+                max(256, target_h),
+            )
+
+            init_image = crop.resize(
+                (target_w, target_h),
+                Image.Resampling.LANCZOS,
+            )
+
+            generator = torch.Generator(
+                device="cuda"
+            ).manual_seed(
+                int(seed)
+                + index
+                + 10000
+            )
+
+            enhanced = self.img2img(
+                prompt=prompt,
+                negative_prompt=(
+                    negative_prompt or ""
+                ),
+                image=init_image,
+                strength=float(strength),
+                num_inference_steps=int(steps),
+                guidance_scale=float(cfg),
+                generator=generator,
+            ).images[0]
+
+            result = self.feather_paste(
+                result,
+                enhanced,
+                box,
+            )
+
+        return result
+
+
+    # ========================================================
+    # NMKD 1.5x UPSCALE
+    # ========================================================
+
+    def nmkd_upscale_1_5x(self, image):
+
+        import gc
+        import numpy as np
+        import torch
+
+        from PIL import Image
+
+        # NMKD itself is a 4x model.
+        # Process tiled at 4x, then downsample to 1.5x
+        # for clean high-quality output.
+
+        self.upscaler.cuda().eval()
+
+        model_scale = self.upscale_factor
+
+        tile_size = 192
+        padding = 16
+
+        width, height = image.size
+
+        full_4x = Image.new(
+            "RGB",
+            (
+                width * model_scale,
+                height * model_scale,
+            ),
+        )
+
+        with torch.inference_mode():
+
+            for y in range(
+                0,
+                height,
+                tile_size,
+            ):
+
+                for x in range(
+                    0,
+                    width,
+                    tile_size,
+                ):
+
+                    core_x2 = min(
+                        x + tile_size,
+                        width,
+                    )
+
+                    core_y2 = min(
+                        y + tile_size,
+                        height,
+                    )
+
+                    x0 = max(
+                        0,
+                        x - padding,
+                    )
+
+                    y0 = max(
+                        0,
+                        y - padding,
+                    )
+
+                    x1 = min(
+                        width,
+                        core_x2 + padding,
+                    )
+
+                    y1 = min(
+                        height,
+                        core_y2 + padding,
+                    )
+
+                    patch = image.crop(
+                        (x0, y0, x1, y1)
+                    ).convert("RGB")
+
+                    array = (
+                        np.asarray(patch)
+                        .astype(np.float32)
+                        / 255.0
+                    )
+
+                    tensor = (
+                        torch.from_numpy(array)
+                        .permute(2, 0, 1)
+                        .unsqueeze(0)
+                        .to("cuda")
+                    )
+
+                    prediction = (
+                        self.upscaler(tensor)
+                        .clamp(0, 1)[0]
+                    )
+
+                    prediction = (
+                        prediction
+                        .permute(1, 2, 0)
+                        .float()
+                        .cpu()
+                        .numpy()
+                    )
+
+                    pred_image = (
+                        Image.fromarray(
+                            np.clip(
+                                np.rint(
+                                    prediction
+                                    * 255.0
+                                ),
+                                0,
+                                255,
+                            ).astype(
+                                np.uint8
+                            )
+                        )
+                    )
+
+                    left = (
+                        x - x0
+                    ) * model_scale
+
+                    top = (
+                        y - y0
+                    ) * model_scale
+
+                    right = (
+                        left
+                        + (
+                            core_x2 - x
+                        )
+                        * model_scale
+                    )
+
+                    bottom = (
+                        top
+                        + (
+                            core_y2 - y
+                        )
+                        * model_scale
+                    )
+
+                    core = pred_image.crop(
+                        (
+                            left,
+                            top,
+                            right,
+                            bottom,
+                        )
+                    )
+
+                    full_4x.paste(
+                        core,
+                        (
+                            x * model_scale,
+                            y * model_scale,
+                        ),
+                    )
+
+                    del (
+                        patch,
+                        array,
+                        tensor,
+                        prediction,
+                        pred_image,
+                        core,
+                    )
+
+        # Move upscaler back to CPU after use.
+        self.upscaler.cpu()
+
+        torch.cuda.empty_cache()
+        gc.collect()
+
+        final_width = int(
+            round(width * 1.5)
+        )
+
+        final_height = int(
+            round(height * 1.5)
+        )
+
+        result = full_4x.resize(
+            (
+                final_width,
+                final_height,
+            ),
+            Image.Resampling.LANCZOS,
+        )
+
+        del full_4x
+
+        return result
+
+
+    # ========================================================
+    # GENERATE ONE IMAGE
+    # ========================================================
+
+    @modal.method()
+    def generate_one(
+        self,
+        prompt,
+        negative_prompt,
+        mode,
+        seed,
+        face_detailer,
+        face_prompt,
+        face_confidence,
+        hand_detailer,
+        hand_prompt,
+        hand_confidence,
+        detail_strength,
+    ):
+
+        import gc
+        import io
+        import torch
+
+        if mode == "Highest Quality":
+
+            width = 832
+            height = 1216
+
+            main_steps = 34
+            cfg = 3.5
+            detail_steps = 12
+
+        else:
+
+            width = 768
+            height = 1024
+
+            main_steps = 20
+            cfg = 3.5
+            detail_steps = 8
+
+        generator = torch.Generator(
+            device="cuda"
+        ).manual_seed(
+            int(seed)
+        )
+
+        # ----------------------------------------
+        # Base generation
+        # ----------------------------------------
+
+        image = self.pipe(
+            prompt=prompt,
+            negative_prompt=(
+                negative_prompt or ""
+            ),
+            width=width,
+            height=height,
+            num_inference_steps=main_steps,
+            guidance_scale=cfg,
+            generator=generator,
+        ).images[0]
+
+        # ----------------------------------------
+        # Face detailer
+        # ----------------------------------------
+
+        if face_detailer:
+
+            actual_face_prompt = (
+                face_prompt.strip()
+                if face_prompt.strip()
+                else prompt
+            )
+
+            image = self.detail_regions(
+                image=image,
+                detector=self.face_detector,
+                prompt=actual_face_prompt,
+                negative_prompt=negative_prompt,
+                confidence=face_confidence,
+                strength=detail_strength,
+                steps=detail_steps,
+                cfg=cfg,
+                seed=seed,
+                padding=0.38,
+                max_regions=3,
+            )
+
+        # ----------------------------------------
+        # Hand detailer
+        # ----------------------------------------
+
+        if hand_detailer:
+
+            actual_hand_prompt = (
+                hand_prompt.strip()
+                if hand_prompt.strip()
+                else (
+                    "realistic human hands, "
+                    "five natural fingers, "
+                    "correct hand anatomy, "
+                    "natural skin texture"
+                )
+            )
+
+            image = self.detail_regions(
+                image=image,
+                detector=self.hand_detector,
+                prompt=actual_hand_prompt,
+                negative_prompt=negative_prompt,
+                confidence=hand_confidence,
+                strength=detail_strength,
+                steps=detail_steps,
+                cfg=cfg,
+                seed=int(seed) + 50000,
+                padding=0.45,
+                max_regions=4,
+            )
+
+        # ----------------------------------------
+        # Highest Quality super-resolution
+        # ----------------------------------------
+
+        if mode == "Highest Quality":
+
+            image = self.nmkd_upscale_1_5x(
+                image
+            )
+
+        # ----------------------------------------
+        # PNG in memory only
+        # No persistent generated-image saving
+        # ----------------------------------------
+
+        buffer = io.BytesIO()
+
+        image.save(
+            buffer,
+            format="PNG",
+            compress_level=1,
+        )
+
+        final_size = image.size
+
+        del image
+
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        return (
+            buffer.getvalue(),
+            int(seed),
+            final_size[0],
+            final_size[1],
+        )
+
+
+# ============================================================
+# WEB UI
+# ============================================================
+
+@app.function(
+    image=web_image,
+    cpu=0.5,
+    memory=1024,
+    min_containers=0,
+    max_containers=1,
+    scaledown_window=120,
+    timeout=3600,
+)
+@modal.asgi_app()
+def web():
+
+    import base64
+    import io
+    import random
+    import secrets
+
+    import gradio as gr
+
+    from PIL import Image
+
+    from fastapi import (
+        FastAPI,
+        Request,
+    )
+
+    from fastapi.responses import Response
+
+    worker = Model()
+
+
+    # ========================================================
+    # STREAM GENERATION
+    # ========================================================
+
+    def generate_stream(
+        prompt,
+        negative_prompt,
+        mode,
+        seed,
+        image_count,
+        face_detailer,
+        face_prompt,
+        face_confidence,
+        hand_detailer,
+        hand_prompt,
+        hand_confidence,
+        detail_strength,
+    ):
+
+        if (
+            not prompt
+            or not prompt.strip()
+        ):
+            raise gr.Error(
+                "Prompt লিখুন।"
+            )
+
+        count = int(image_count)
+
+        base_seed = int(seed)
+
+        if base_seed < 0:
+            base_seed = random.randint(
+                0,
+                2_000_000_000,
+            )
+
+        gallery_items = []
+        seeds = []
+
+        for index in range(count):
+
+            current_seed = (
+                base_seed + index
+            )
+
+            (
+                png_bytes,
+                used_seed,
+                out_width,
+                out_height,
+            ) = worker.generate_one.remote(
+                prompt,
+                negative_prompt,
+                mode,
+                current_seed,
+                bool(face_detailer),
+                face_prompt,
+                float(face_confidence),
+                bool(hand_detailer),
+                hand_prompt,
+                float(hand_confidence),
+                float(detail_strength),
+            )
+
+            image = Image.open(
+                io.BytesIO(png_bytes)
+            ).convert("RGB")
+
+            gallery_items.append(
+                (
+                    image,
+                    (
+                        f"Seed: {used_seed} | "
+                        f"{mode} | "
+                        f"{out_width}x{out_height}"
+                    ),
+                )
+            )
+
+            seeds.append(
+                str(used_seed)
+            )
+
+            # Progressive display:
+            # first image appears immediately,
+            # then each next image is appended.
+            yield (
+                gallery_items,
+                ", ".join(seeds),
+            )
+
+
+    # ========================================================
+    # GRADIO UI
+    # ========================================================
+
+    with gr.Blocks(
+        title="Juggernaut XIII Ragnarok",
+        delete_cache=(
+            600,
+            7200,
+        ),
+    ) as demo:
+
+        gr.Markdown(
+            "# Juggernaut XIII Ragnarok\n"
+            "### Modal L4 • Progressive PNG • "
+            "ADetailer • Auto GPU"
+        )
+
+        mode = gr.Radio(
+            choices=[
+                "Fast",
+                "Highest Quality",
+            ],
+            value="Fast",
+            label="Generation Mode",
+        )
+
+        mode_info = gr.Markdown(
+            "**Fast:** 768×1024, 20 steps, "
+            "fast preview."
+        )
+
+        def update_mode_info(value):
+
+            if value == "Highest Quality":
+                return (
+                    "**Highest Quality:** "
+                    "832×1216 SDXL, 34 steps, "
+                    "stronger detail pass, "
+                    "then NMKD 1.5× super-resolution "
+                    "→ **1248×1824 PNG**."
+                )
+
+            return (
+                "**Fast:** 768×1024, "
+                "20 steps, faster generation."
+            )
+
+        mode.change(
+            fn=update_mode_info,
+            inputs=mode,
+            outputs=mode_info,
+            queue=False,
+        )
+
+        prompt = gr.Textbox(
+            label="Prompt",
+            lines=6,
+            placeholder=(
+                "Describe the image..."
+            ),
+        )
+
+        negative_prompt = gr.Textbox(
+            label="Negative Prompt",
+            lines=3,
+            value="",
+        )
+
+        with gr.Row():
+
+            seed = gr.Number(
+                value=-1,
+                precision=0,
+                label="Seed (-1 = Random)",
+            )
+
+            image_count = gr.Slider(
+                minimum=1,
+                maximum=4,
+                value=2,
+                step=1,
+                label="Number of Images",
+            )
+
+        gr.Markdown("## Detailer")
+
+        with gr.Row():
+
+            face_detailer = gr.Checkbox(
+                value=True,
+                label="Face Detailer",
+            )
+
+            hand_detailer = gr.Checkbox(
+                value=False,
+                label="Hand Detailer",
+            )
+
+        face_prompt = gr.Textbox(
+            label="Face Detail Prompt",
+            lines=2,
+            value=(
+                "realistic youthful adult face, "
+                "neutral natural skin tone, "
+                "fine pores, subtle skin microtexture, "
+                "realistic eyes, natural lips, "
+                "minimal makeup, "
+                "true-to-life photography"
+            ),
+        )
+
+        hand_prompt = gr.Textbox(
+            label="Hand Detail Prompt",
+            lines=2,
+            value=(
+                "realistic human hands, "
+                "five natural fingers, "
+                "correct hand anatomy, "
+                "natural skin texture"
+            ),
+        )
+
+        with gr.Row():
+
+            face_confidence = gr.Slider(
+                0.10,
+                0.90,
+                value=0.30,
+                step=0.05,
+                label="Face Confidence",
+            )
+
+            hand_confidence = gr.Slider(
+                0.10,
+                0.90,
+                value=0.30,
+                step=0.05,
+                label="Hand Confidence",
+            )
+
+        detail_strength = gr.Slider(
+            0.10,
+            0.50,
+            value=0.20,
+            step=0.05,
+            label="Detailer Strength",
+        )
+
+        generate_button = gr.Button(
+            "Generate",
+            variant="primary",
+        )
+
+        gallery = gr.Gallery(
+            label="Generated Images",
+            columns=2,
+            object_fit="contain",
+            format="png",
+        )
+
+        used_seeds = gr.Textbox(
+            label="Used Seeds"
+        )
+
+        generate_button.click(
+            fn=generate_stream,
+            inputs=[
+                prompt,
+                negative_prompt,
+                mode,
+                seed,
+                image_count,
+                face_detailer,
+                face_prompt,
+                face_confidence,
+                hand_detailer,
+                hand_prompt,
+                hand_confidence,
+                detail_strength,
+            ],
+            outputs=[
+                gallery,
+                used_seeds,
+            ],
+            concurrency_limit=1,
+            show_progress="minimal",
+        )
+
+        demo.queue(
+            default_concurrency_limit=1
+        )
+
+
+    # ========================================================
+    # HTTP BASIC AUTH
+    # ========================================================
+
+    fastapi_app = FastAPI()
+
+    @fastapi_app.middleware("http")
+    async def basic_auth(
+        request: Request,
+        call_next,
+    ):
+
+        header = request.headers.get(
+            "authorization",
+            "",
+        )
+
+        valid = False
+
+        if header.startswith("Basic "):
+
+            try:
+
+                decoded = (
+                    base64.b64decode(
+                        header[6:]
+                    )
+                    .decode("utf-8")
+                )
+
+                username, password = (
+                    decoded.split(":", 1)
+                )
+
+                valid = (
+                    secrets.compare_digest(
+                        username,
+                        UI_USER,
+                    )
+                    and
+                    secrets.compare_digest(
+                        password,
+                        UI_PASSWORD,
+                    )
+                )
+
+            except Exception:
+                valid = False
+
+        if not valid:
+
+            return Response(
+                status_code=401,
+                headers={
+                    "WWW-Authenticate":
+                    'Basic realm="Juggernaut Ragnarok"'
+                },
+            )
+
+        return await call_next(request)
+
+    return gr.mount_gradio_app(
+        fastapi_app,
+        demo,
+        path="/",
+        show_error=True,
+    )

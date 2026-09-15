@@ -1,0 +1,421 @@
+### run 34938747799 · Tue Sep 15 06:50:27 UTC 2026 · # JOB 02: read-only — pull source code from account-a volume, list sizes (no containers, zero GPU cost)
+--- volume juggernaut-models: detailed listing ---
+[
+  {
+    "filename": "adetailer",
+    "type": "dir",
+    "created_modified": "2026-09-09 21:42 UTC",
+    "size": "36 B"
+  },
+  {
+    "filename": "outputs",
+    "type": "dir",
+    "created_modified": "2026-09-09 22:02 UTC",
+    "size": "1.3 KiB"
+  },
+  {
+    "filename": "juggernaut_app.py",
+    "type": "file",
+    "created_modified": "2026-09-11 08:13 UTC",
+    "size": "90.1 KiB"
+  },
+  {
+    "filename": "__pycache__",
+    "type": "dir",
+    "created_modified": "2026-09-11 08:13 UTC",
+    "size": "30 B"
+  },
+  {
+    "filename": "juggernaut_app_backup_before_bn_translation.py",
+    "type": "file",
+    "created_modified": "2026-09-10 07:35 UTC",
+    "size": "48.4 KiB"
+  },
+  {
+    "filename": "juggernaut_app_backup_before_stop_time.py",
+    "type": "file",
+    "created_modified": "2026-09-10 07:35 UTC",
+    "size": "48.4 KiB"
+  },
+  {
+    "filename": "juggernaut_app_backup_before_gpu_warmup.py",
+    "type": "file",
+    "created_modified": "2026-09-10 06:57 UTC",
+    "size": "46.2 KiB"
+  },
+  {
+    "filename": "juggernaut_app_backup_before_gpu_selector.py",
+    "type": "file",
+    "created_modified": "2026-09-10 06:38 UTC",
+    "size": "45.0 KiB"
+  },
+  {
+    "filename": "juggernaut_app_backup_before_progress.py",
+    "type": "file",
+    "created_modified": "2026-09-10 06:26 UTC",
+    "size": "34.1 KiB"
+  },
+  {
+    "filename": "juggernaut_app_backup_v2.py",
+    "type": "file",
+    "created_modified": "2026-09-10 05:59 UTC",
+    "size": "28.2 KiB"
+  },
+  {
+    "filename": "first_test.png",
+    "type": "file",
+    "created_modified": "2026-09-09 21:07 UTC",
+    "size": "1.1 MiB"
+  },
+  {
+    "filename": "juggernautXL_ragnarokBy.safetensors",
+    "type": "file",
+    "created_modified": "2026-09-09 20:58 UTC",
+    "size": "6.6 GiB"
+  }
+]
+--- juggernaut-models/adetailer ---
+[
+  {
+    "filename": "adetailer/.cache",
+    "type": "dir",
+    "created_modified": "2026-09-09 21:42 UTC",
+    "size": "11 B"
+  },
+  {
+    "filename": "adetailer/hand_yolov9c.pt",
+    "type": "file",
+    "created_modified": "2026-09-09 21:42 UTC",
+    "size": "49.2 MiB"
+  },
+  {
+    "filename": "adetailer/face_yolov9c.pt",
+    "type": "file",
+    "created_modified": "2026-09-09 21:42 UTC",
+    "size": "49.3 MiB"
+  }
+]
+--- juggernaut-models/outputs ---
+[
+  {
+    "filename": "outputs/ragnarok_1788991347_127989994.png",
+    "type": "file",
+    "created_modified": "2026-09-09 22:02 UTC",
+    "size": "1.2 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991332_127989993.png",
+    "type": "file",
+    "created_modified": "2026-09-09 22:02 UTC",
+    "size": "1.2 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991283_869381514.png",
+    "type": "file",
+    "created_modified": "2026-09-09 22:01 UTC",
+    "size": "1.2 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991269_869381513.png",
+    "type": "file",
+    "created_modified": "2026-09-09 22:01 UTC",
+    "size": "1.2 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991209_1905954331.png",
+    "type": "file",
+    "created_modified": "2026-09-09 22:00 UTC",
+    "size": "1.1 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991195_1905954330.png",
+    "type": "file",
+    "created_modified": "2026-09-09 21:59 UTC",
+    "size": "1.2 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991173_123528110.png",
+    "type": "file",
+    "created_modified": "2026-09-09 21:59 UTC",
+    "size": "1.3 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991159_123528109.png",
+    "type": "file",
+    "created_modified": "2026-09-09 21:59 UTC",
+    "size": "1.2 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991111_1087950383.png",
+    "type": "file",
+    "created_modified": "2026-09-09 21:58 UTC",
+    "size": "1.2 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991097_1087950382.png",
+    "type": "file",
+    "created_modified": "2026-09-09 21:58 UTC",
+    "size": "1.3 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991048_948288770.png",
+    "type": "file",
+    "created_modified": "2026-09-09 21:57 UTC",
+    "size": "1.3 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788991034_948288769.png",
+    "type": "file",
+    "created_modified": "2026-09-09 21:57 UTC",
+    "size": "1.2 MiB"
+  },
+  {
+    "filename": "outputs/ragnarok_1788990984_933532086.png",
+    "type": "file",
+    "created_modified": "2026-09-09 21:56 UTC",
+    "size": "1.1 MiB"
+  },
+  {
+--- juggernaut-models/__pycache__ ---
+[
+  {
+    "filename": "__pycache__/juggernaut_app.cpython-312.pyc",
+    "type": "file",
+    "created_modified": "2026-09-11 08:13 UTC",
+    "size": "67.2 KiB"
+  }
+]
+--- volume juggernaut-backups: detailed listing ---
+[
+  {
+    "filename": "prechange",
+    "type": "dir",
+    "created_modified": "2026-09-11 08:13 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "golden",
+    "type": "dir",
+    "created_modified": "2026-09-11 08:22 UTC",
+    "size": "4.0 KiB"
+  }
+]
+--- juggernaut-backups/golden ---
+[
+  {
+    "filename": "golden/stable-2026-09-10_15-55-46",
+    "type": "dir",
+    "created_modified": "2026-09-10 09:55 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "golden/stable-2026-09-10_17-26-59",
+    "type": "dir",
+    "created_modified": "2026-09-10 11:27 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "golden/stable-2026-09-10_18-05-14",
+    "type": "dir",
+    "created_modified": "2026-09-10 12:05 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "golden/stable-2026-09-11_08-22-00",
+    "type": "dir",
+    "created_modified": "2026-09-11 08:22 UTC",
+    "size": "4.0 KiB"
+  }
+]
+--- juggernaut-backups/prechange ---
+[
+  {
+    "filename": "prechange/phase1a-prompt-first-2026-09-10_16-42-37",
+    "type": "dir",
+    "created_modified": "2026-09-10 10:42 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/phase1b-advanced-settings-2026-09-10_16-48-44",
+    "type": "dir",
+    "created_modified": "2026-09-10 10:48 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/phase1b-source-reconcile-2026-09-10_16-57-14",
+    "type": "dir",
+    "created_modified": "2026-09-10 10:57 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/phase1c-conditional-detailers-2026-09-10_17-02-10",
+    "type": "dir",
+    "created_modified": "2026-09-10 11:02 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/phase1d-aspect-ratio-2026-09-10_17-08-10",
+    "type": "dir",
+    "created_modified": "2026-09-10 11:08 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/phase2-timing-telemetry-2026-09-10_17-16-12",
+    "type": "dir",
+    "created_modified": "2026-09-10 11:16 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/phase2b-startup-telemetry-2026-09-10_17-26-59",
+    "type": "dir",
+    "created_modified": "2026-09-10 11:27 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/phase2c-gpu-snapshot-2026-09-10_17-40-21",
+    "type": "dir",
+    "created_modified": "2026-09-10 11:40 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/phase2d-pipeline-prime-2026-09-10_18-05-14",
+    "type": "dir",
+    "created_modified": "2026-09-10 12:05 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/gpu-warm-300s-2026-09-10_13-18-34",
+    "type": "dir",
+    "created_modified": "2026-09-10 13:18 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/web-concurrency-2026-09-10_14-14-25",
+    "type": "dir",
+    "created_modified": "2026-09-10 14:14 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/preserve-gallery-2026-09-10_14-37-45",
+    "type": "dir",
+    "created_modified": "2026-09-10 14:37 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+    "filename": "prechange/hq-preview-download-2026-09-10_15-21-28",
+    "type": "dir",
+    "created_modified": "2026-09-10 15:21 UTC",
+    "size": "4.0 KiB"
+  },
+  {
+--- downloading .py sources ---
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+✓ Finished downloading files to local!
+--- downloading backup volume python files (if any) ---
+╭─ Error ──────────────────────────────────────────────────────────────────────╮
+│ [Errno 21] Is a directory: 'results/source_a/golden'                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─ Error ──────────────────────────────────────────────────────────────────────╮
+│ [Errno 21] Is a directory: 'results/source_a/prechange'                      │
+╰──────────────────────────────────────────────────────────────────────────────╯
+--- stopped/all apps (if supported) ---
+  List Apps that are running, deployed or recently stopped.
+--- sizes ---
+376K	results/source_a
+272K	results/source_a/backups
+52K	results/source_a/backups/juggernaut_app_backup_before_bn_translation.py
+48K	results/source_a/backups/juggernaut_app_backup_before_gpu_selector.py
+48K	results/source_a/backups/juggernaut_app_backup_before_gpu_warmup.py
+36K	results/source_a/backups/juggernaut_app_backup_before_progress.py
+52K	results/source_a/backups/juggernaut_app_backup_before_stop_time.py
+32K	results/source_a/backups/juggernaut_app_backup_v2.py
+4.0K	results/source_a/golden
+92K	results/source_a/juggernaut_app.py
+4.0K	results/source_a/prechange
+--- head of main source ---
+
+import modal
+
+APP_NAME = "juggernaut-ragnarok-web"
+
+UI_USER = "iqbal"
+UI_PASSWORD = "Iqbal-RAG-9fK2mQ7vL4"
+
+app = modal.App(APP_NAME)
+model_volume = modal.Volume.from_name("juggernaut-models")
+
+
+# ============================================================
+# BUILD: NMKD UPSCALER
+# ============================================================
+
+def download_nmkd():
+    from huggingface_hub import hf_hub_download
+
+    hf_hub_download(
+        repo_id="gemasai/4x_NMKD-Siax_200k",
+        filename="4x_NMKD-Siax_200k.pth",
+        local_dir="/opt/upscalers",
+    )
+
+
+# ============================================================
+# GPU IMAGE
+# ============================================================
+
+gpu_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install(
+        "libgl1",
+        "libglib2.0-0",
+    )
+    .pip_install(
+        "torch==2.8.0",
+        "torchvision==0.23.0",
+        "diffusers==0.35.1",
+        "transformers==4.56.0",
+        "tokenizers==0.22.0",
+        "huggingface-hub==0.36.0",
+        "accelerate==1.10.1",
+        "safetensors",
+        "ultralytics==8.4.146",
+        "spandrel==0.4.2",
+        "Pillow",
+        "numpy",
+        "lark==1.3.1",
+        "https://github.com/xhinker/sd_embed/archive/4a47f71150a22942fa606fb741a1c971d95ba56f.zip",
+    )
+    .run_function(download_nmkd)
+)
+
+
+
+# ============================================================
+# BENGALI -> ENGLISH TRANSLATOR
+# ============================================================
+
+def _download_bn_en_translator():
+
+    from huggingface_hub import snapshot_download
+
+    snapshot_download(
+        repo_id="Helsinki-NLP/opus-mt-bn-en",
+        local_dir="/opt/bn-en-translator",
+    )
+
+
+translator_image = (
+    modal.Image.debian_slim(
+        python_version="3.12"
+    )
+
+    # CPU-only PyTorch:
+    # no CUDA packages are needed for translation.
+    .pip_install(
+        "torch==2.8.0",
+### exit=0
