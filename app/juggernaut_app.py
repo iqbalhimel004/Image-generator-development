@@ -2465,6 +2465,7 @@ def web():
         seeds = []
         generation_info = ""
         prompt_status = ""
+        _prompt_info_block = ""
 
         REALISM_POS = (
             "RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
@@ -2757,6 +2758,9 @@ def web():
                     "\n\nFinal Negative Prompt:\n"
                     f"{effective_negative_prompt}"
                 )
+            # Keep the prompt block so the final settings text can include it.
+            if not _prompt_info_block and "Prompt Used" in generation_info:
+                _prompt_info_block = generation_info
 
             for event in (
                 selected_worker.generate_one_progress.remote_gen(
@@ -3124,7 +3128,12 @@ def web():
                     )
 
                     generation_info = (
-                        f"GPU: {gpu_choice} | "
+                        (
+                            _prompt_info_block + "\n\n"
+                            if _prompt_info_block
+                            else ""
+                        )
+                        + f"GPU: {gpu_choice} | "
                         f"Seeds: {', '.join(seeds)} | "
                         f"Base: {width}x{height} | "
                         f"Steps: {main_steps} | "

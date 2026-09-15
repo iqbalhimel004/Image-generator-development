@@ -1,10 +1,10 @@
-# JOB 20: [B] golden backup -> deploy (final-prompt display + lazy opus-mt) -> stop stale containers. A untouched.
+# JOB 21: [B] golden backup -> deploy (keep prompt block in final settings text) -> stop stale containers. A untouched.
 set -u
 export MODAL_PROFILE=account-b
 STAMP=$(date -u +%Y-%m-%d_%H-%M-%S)
 mkdir -p /tmp/golden/stable-$STAMP
 python3 tools/volsync.py download juggernaut-models /juggernaut_app.py /tmp/golden/stable-$STAMP | tail -1
-echo "Golden $STAMP — Gemini hint + dedupe version (before final-prompt display + lazy opus-mt). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
+echo "Golden $STAMP — final-prompt display + lazy opus-mt version (before keeping prompt block in final text). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
 python3 tools/volsync.py upload juggernaut-backups /tmp/golden/stable-$STAMP /golden/stable-$STAMP | tail -2
 python3 -m py_compile app/juggernaut_app.py && echo "syntax OK"
 modal deploy app/juggernaut_app.py 2>&1 | tail -4
