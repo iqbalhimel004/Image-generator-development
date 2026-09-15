@@ -1,4 +1,15 @@
-### run 34954068916 · Tue Sep 15 09:43:36 UTC 2026 · # JOB 10: [B] probe Gemini with the NEW key only (no deploy). A untouched.
+### run 34954335835 · Tue Sep 15 09:46:25 UTC 2026 · # JOB 11 (full output): [B] probe Gemini with the NEW key only (no deploy). A untouched.
 === quick probe of the fixed model names ===
-    return self.do_open(http.client.HTTPSConnection, req,
+✓ Initialized. View run at 
+https://modal.com/apps/iqbal-himel018/main/ap-8OVbmbQhTOfWP5uW6giLRa
+✓ Created objects.
+├── 🔨 Created mount /tmp/gemini_probe2.py
+└── 🔨 Created function probe.
+key len 53 prefix AQ.A
+gemini-3.6-flash OK -> I eat rice.
+gemini-3.5-flash-lite OK -> I eat rice.
+Stopping app - local entrypoint completed.
+gemini-flash-latest OK -> I eat rice.
+✓ App completed. View run at 
+https://modal.com/apps/iqbal-himel018/main/ap-8OVbmbQhTOfWP5uW6giLRa
 ### exit=0
