@@ -1,0 +1,102 @@
+### run 34938554933 · Tue Sep 15 06:47:56 UTC 2026 · # JOB 01: read-only inspection of both accounts (no containers started, zero GPU cost)
+
+################ account-a ################
+--- profile ---
+┏━━━┳━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┓
+┃   ┃ Profile   ┃ Workspace      ┃
+┡━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━┩
+│ • │ account-a │ iqbalhimel004  │
+│   │ account-b │ iqbal-himel018 │
+└───┴───────────┴────────────────┘
+--- environments ---
+┏━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ name ┃ web suffix ┃ active                                                   ┃
+┡━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ main │            │ True                                                     │
+└──────┴────────────┴──────────────────────────────────────────────────────────┘
+--- apps ---
+                                        Apps                                    
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━
+┃ App ID                    ┃ Description ┃ State ┃ Tasks ┃ Created at ┃ Stopped
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━
+└───────────────────────────┴─────────────┴───────┴───────┴────────────┴────────
+--- volumes ---
+┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Name               ┃ Created at           ┃ Created by                       ┃
+┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ juggernaut-backups │ 2026-09-10 09:55 UTC │ _internal_notebooks_en-f4JYnYB9… │
+│ juggernaut-models  │ 2026-09-09 20:54 UTC │ iqbalhimel004                    │
+└────────────────────┴──────────────────────┴──────────────────────────────────┘
+--- secrets ---
+                     Secrets                     
+┏━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━┓
+┃ Name ┃ Created at ┃ Created by ┃ Last used at ┃
+┡━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━┩
+└──────┴────────────┴────────────┴──────────────┘
+--- images ---
+Usage: modal image [OPTIONS] COMMAND [ARGS]...
+Try 'modal image --help' for help.
+
+Error: No such command 'list'.
+
+################ account-b ################
+--- profile ---
+┏━━━┳━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┓
+┃   ┃ Profile   ┃ Workspace      ┃
+┡━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━┩
+│   │ account-a │ iqbalhimel004  │
+│ • │ account-b │ iqbal-himel018 │
+└───┴───────────┴────────────────┘
+--- environments ---
+┏━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ name ┃ web suffix ┃ active                                                   ┃
+┡━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ main │            │ True                                                     │
+└──────┴────────────┴──────────────────────────────────────────────────────────┘
+--- apps ---
+                                        Apps                                    
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━
+┃ App ID                    ┃ Description ┃ State ┃ Tasks ┃ Created at ┃ Stopped
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━
+└───────────────────────────┴─────────────┴───────┴───────┴────────────┴────────
+--- volumes ---
+┏━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━┓
+┃ Name ┃ Created at ┃ Created by ┃
+┡━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━┩
+└──────┴────────────┴────────────┘
+--- secrets ---
+                     Secrets                     
+┏━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━┓
+┃ Name ┃ Created at ┃ Created by ┃ Last used at ┃
+┡━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━┩
+└──────┴────────────┴────────────┴──────────────┘
+--- images ---
+Usage: modal image [OPTIONS] COMMAND [ARGS]...
+Try 'modal image --help' for help.
+
+Error: No such command 'list'.
+
+################ account-a: app details ################
+
+################ account-a: volume contents ################
+
+=== volume: juggernaut-backups
+prechange
+golden
+
+
+=== volume: juggernaut-models
+adetailer
+outputs
+juggernaut_app.py
+__pycache__
+juggernaut_app_backup_before_bn_translation.py
+juggernaut_app_backup_before_stop_time.py
+juggernaut_app_backup_before_gpu_warmup.py
+juggernaut_app_backup_before_gpu_selector.py
+juggernaut_app_backup_before_progress.py
+juggernaut_app_backup_v2.py
+first_test.png
+juggernautXL_ragnarokBy.safetensors
+
+### exit=0
