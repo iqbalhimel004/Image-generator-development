@@ -1268,6 +1268,82 @@ class Model:
 
 
     # ========================================================
+    # HIRES REFINE (img2img texture pass after upscale)
+    # ========================================================
+
+    def hires_refine(
+        self,
+        image,
+        prompt,
+        negative_prompt,
+        strength,
+        refine_steps,
+        cfg,
+        seed,
+    ):
+        """Re-render fine detail at the upscaled resolution.
+
+        The upscaler only enlarges pixels; this pass lets the diffusion
+        model paint real skin/hair/fabric texture at the new size.
+        `refine_steps` is the number of *actual* denoising steps, so the
+        scheduler step count is scaled by 1/strength.
+        """
+
+        import gc
+        import math
+        import torch
+
+        strength = min(max(float(strength), 0.05), 0.75)
+        refine_steps = max(int(refine_steps), 4)
+        scheduler_steps = int(
+            math.ceil(refine_steps / strength)
+        )
+
+        width, height = image.size
+        work_w = (width // 8) * 8
+        work_h = (height // 8) * 8
+        work = image
+        if (work_w, work_h) != (width, height):
+            work = image.resize((work_w, work_h))
+
+        generator = torch.Generator(
+            device="cuda"
+        ).manual_seed(int(seed) + 777)
+
+        prompt_kwargs = self._prompt_conditioning_kwargs(
+            prompt,
+            negative_prompt,
+            stage="refine",
+        )
+
+        with torch.inference_mode():
+            refined = self.img2img(
+                **prompt_kwargs,
+                image=work,
+                strength=strength,
+                num_inference_steps=scheduler_steps,
+                guidance_scale=float(cfg),
+                generator=generator,
+            ).images[0]
+
+        if refined.size != image.size:
+            refined = refined.resize(image.size)
+
+        del work
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        print(
+            "JUGGERNAUT_REFINE "
+            f"size={image.size[0]}x{image.size[1]} "
+            f"strength={strength:.2f} "
+            f"steps={refine_steps} "
+            f"scheduler_steps={scheduler_steps}",
+            flush=True,
+        )
+        return refined
+
+    # ========================================================
     # NMKD CUSTOM UPSCALE
     # ========================================================
 
@@ -1694,6 +1770,9 @@ class Model:
         hand_prompt,
         hand_confidence,
         detail_strength,
+        hires_refine=False,
+        refine_strength=0.30,
+        refine_steps=12,
     ):
 
         self._set_sampler(sampler)
@@ -1959,8 +2038,30 @@ class Model:
                             None,
                         )
                     )
-
-
+                # --------------------------------------------
+                # Optional Hires Refine pass
+                # --------------------------------------------
+                if bool(hires_refine):
+                    events.put(
+                        (
+                            "progress",
+                            98,
+                            (
+                                "Hires refine "
+                                f"{float(refine_strength):.2f}"
+                            ),
+                            None,
+                        )
+                    )
+                    image = self.hires_refine(
+                        image,
+                        prompt,
+                        negative_prompt,
+                        refine_strength,
+                        refine_steps,
+                        cfg,
+                        seed,
+                    )
                 events.put(
                     (
                         "progress",
@@ -2173,6 +2274,9 @@ def web():
         hand_prompt,
         hand_confidence,
         detail_strength,
+        hires_refine,
+        refine_strength,
+        refine_steps,
         request: gr.Request,
     ):
 
@@ -2540,6 +2644,9 @@ def web():
                     effective_hand_prompt,
                     float(hand_confidence),
                     float(detail_strength),
+                    bool(hires_refine),
+                    float(refine_strength),
+                    int(refine_steps),
                 )
             ):
 
@@ -2888,6 +2995,12 @@ def web():
                         f"Steps: {main_steps} | "
                         f"CFG: {cfg:g} | "
                         f"Upscale: {upscale_factor:g}x | "
+                        + (
+                            f"Refine: {float(refine_strength):.2f}/{int(refine_steps)} | "
+                            if hires_refine
+                            else ""
+                        )
+                        + 
                         f"Final: {out_width}x{out_height}"
                     )
 
@@ -3388,6 +3501,30 @@ def web():
 
                     with gr.Row():
 
+                        hires_refine = gr.Checkbox(
+                            value=False,
+                            label="Hires Refine",
+                            info=(
+                                "Upscale-এর পরে মডেল দিয়ে "
+                                "ত্বক/চুল/কাপড়ের টেক্সচার "
+                                "নতুন করে আঁকে (ধীর, বেশি রিয়েল)"
+                            ),
+                        )
+                        refine_strength = gr.Slider(
+                            minimum=0.10,
+                            maximum=0.60,
+                            step=0.05,
+                            value=0.30,
+                            label="Refine Strength",
+                            info="0.25–0.35 নিরাপদ; বেশি হলে ছবি বদলে যায়",
+                        )
+                        refine_steps = gr.Slider(
+                            minimum=6,
+                            maximum=30,
+                            step=1,
+                            value=12,
+                            label="Refine Steps",
+                        )
                         upscale_factor = gr.Number(
                             value=1.0,
                             precision=2,
@@ -3644,6 +3781,9 @@ def web():
                 hand_prompt,
                 hand_confidence,
                 detail_strength,
+                hires_refine,
+                refine_strength,
+                refine_steps,
             ],
             outputs=[
                 gallery,
