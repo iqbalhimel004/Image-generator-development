@@ -36,10 +36,20 @@ def run(tag, editor):
                         0.85, 12, 64, 30, 4.0, 777, 1, False, 0.25,
                         "L4 | 24 GB | $0.80/h", "DPM++ 2M SDE Karras", True, False, "RealVisXL V5.0",
                         api_name="/inpaint_stream")
-    for o in job.outputs():
-        last = o
-        prog = str(o[3])[:80].replace("\n", " ") if isinstance(o, (list, tuple)) and len(o) > 3 else str(o)[:80]
-        print(f"   [{tag}] {time.monotonic()-t0:5.1f}s {prog}", flush=True)
+    try:
+        for o in job.outputs():
+            last = o
+            prog = str(o[3])[:80].replace("\n", " ") if isinstance(o, (list, tuple)) and len(o) > 3 else str(o)[:80]
+            print(f"   [{tag}] {time.monotonic()-t0:5.1f}s {prog}", flush=True)
+        final = job.result(timeout=900)
+        if last is None:
+            last = final
+    except Exception as e:
+        print(f"   [{tag}] EXCEPTION: {repr(e)[:400]}", flush=True)
+        try:
+            print(f"   [{tag}] status: {job.status()}", flush=True)
+        except Exception:
+            pass
     res = last[4] if last and len(last) > 4 else None
     path = res.get("path") if isinstance(res, dict) else res
     print(f"=== {tag}: done in {time.monotonic()-t0:.1f}s result={path}", flush=True)

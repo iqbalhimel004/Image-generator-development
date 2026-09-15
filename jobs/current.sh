@@ -1,4 +1,4 @@
-# JOB 33: [B] UI-path inpaint test via gradio_client (basic-auth headers). No deploy. A untouched.
+# JOB 34: [B] UI-path inpaint test via gradio_client (with exception reporting). No deploy. A untouched.
 set -u
 export MODAL_PROFILE=account-b
 pip install -q pillow "gradio_client>=1.12,<2" httpx
