@@ -1,71 +1,95 @@
-### run 34958709267 · Tue Sep 15 10:35:10 UTC 2026 · # JOB 13: [B] golden backup -> deploy Hires Refine version -> bench refine (6 images). A untouched.
-  FILE           115  golden/stable-2026-09-15_10-35-12/RESTORE_POINT.txt
-  FILE        106019  golden/stable-2026-09-15_10-35-12/juggernaut_app.new.py
-  FILE        106019  golden/stable-2026-09-15_10-35-12/juggernaut_app.py
-=== deploy ===
-syntax OK
-├── 🔨 Created function BengaliTranslator.*.
-└── 🔨 Created function Model.*.
-✓ App deployed in 1.192s! 🎉
-
-View Deployment: 
-https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
-✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+### run 34959151306 · Tue Sep 15 10:40:07 UTC 2026 · # JOB 14: [B] stop stale (pre-deploy) containers, then bench HQ + Hires Refine (6 images). A untouched.
+=== containers before ===
+                          Active Containers in environment:                     
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━
+┃ Container ID                  ┃ App ID                    ┃ App Name ┃ Start T
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━
+└───────────────────────────────┴───────────────────────────┴──────────┴────────
 === bench: HQ + Hires Refine ===
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.40
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=20260915 in 44.0s
 
-=== [refine] p1_hq_ref30 seed=20260915 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
-Traceback (most recent call last):
-  File "/home/runner/work/Image-generator-development/Image-generator-development/tools/bench.py", line 41, in <module>
-    for event in worker.generate_one_progress.remote_gen(
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_object.py", line 56, in wrapped
-    async for item in stream:
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_functions.py", line 1914, in remote_gen
-    async for item in self._call_generator(args, kwargs):
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_object.py", line 56, in wrapped
-    async for item in stream:
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_functions.py", line 1871, in _call_generator
-    async for res in invocation.run_generator():
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_functions.py", line 533, in run_generator
-    async for item in streamer:
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_utils/async_utils.py", line 1108, in async_merge
-    raise item.value
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_utils/async_utils.py", line 1087, in producer
-    async for item in stream:
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_utils/async_utils.py", line 1147, in callable_to_agen
-    yield await awaitable()
-          ^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_functions.py", line 503, in run_function
-    return await _process_result(
-           ^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_utils/function_utils.py", line 572, in _process_result
-    raise exc_with_hints(exc)
-TypeError: Model.generate_one_progress() takes 19 positional arguments but 22 were given
+=== [refine] p2_hq_ref30 seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.30
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=777 in 47.8s
 
-real	0m0.859s
-user	0m0.322s
-sys	0m0.051s
-Traceback (most recent call last):
-  File "/home/runner/work/Image-generator-development/Image-generator-development/tools/volsync.py", line 40, in <module>
-    for e in vol.listdir(remote, recursive=True):
-             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_object.py", line 46, in wrapped
-    return await method(self, *args, **kwargs)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/volume.py", line 834, in listdir
-    return [entry async for entry in self.iterdir(path, recursive=recursive)]
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/volume.py", line 834, in <listcomp>
-    return [entry async for entry in self.iterdir(path, recursive=recursive)]
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_object.py", line 56, in wrapped
-    async for item in stream:
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/volume.py", line 817, in iterdir
-    async for batch in self.client.stub.VolumeListFiles.unary_stream(req):
-  File "/opt/hostedtoolcache/Python/3.11.16/x64/lib/python3.11/site-packages/modal/_grpc_client.py", line 190, in unary_stream
-    with grpc_error_converter():
-modal.exception.NotFoundError: No such file or directory
-uploaded results/bench/02_refine -> juggernaut-models:/outputs/realism_bench/02_refine
-total 8
-drwxr-xr-x 2 runner runner 4096 Sep 15 10:35 .
-drwxr-xr-x 4 runner runner 4096 Sep 15 10:35 ..
+=== [refine] p2_hq_ref40 seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.4/14 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.40
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=777 in 49.5s
+
+=== [refine] p3_hq_ref30 seed=4242 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.30
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=4242 in 44.6s
+
+=== [refine] p3_hq_ref40 seed=4242 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.4/14 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.40
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=4242 in 46.3s
+
+INDEX: [{"name": "p1_hq_ref30", "size": [1248, 1824], "seconds": 157.8}, {"name": "p1_hq_ref40", "size": [1248, 1824], "seconds": 44.0}, {"name": "p2_hq_ref30", "size": [1248, 1824], "seconds": 47.8}, {"name": "p2_hq_ref40", "size": [1248, 1824], "seconds": 49.5}, {"name": "p3_hq_ref30", "size": [1248, 1824], "seconds": 44.6}, {"name": "p3_hq_ref40", "size": [1248, 1824], "seconds": 46.3}]
+
+real	6m31.001s
+user	0m1.434s
+sys	0m0.122s
+  FILE        171396  outputs/realism_bench/02_refine/p3_hq_ref40.jpg
+  FILE       3480995  outputs/realism_bench/02_refine/p3_hq_ref40.png
+total 996
+drwxr-xr-x 2 runner runner   4096 Sep 15 10:46 .
+drwxr-xr-x 4 runner runner   4096 Sep 15 10:40 ..
+-rw-r--r-- 1 runner runner   4455 Sep 15 10:46 index.json
+-rw-r--r-- 1 runner runner 136760 Sep 15 10:42 p1_hq_ref30.jpg
+-rw-r--r-- 1 runner runner 140800 Sep 15 10:43 p1_hq_ref40.jpg
+-rw-r--r-- 1 runner runner 187016 Sep 15 10:44 p2_hq_ref30.jpg
+-rw-r--r-- 1 runner runner 187131 Sep 15 10:45 p2_hq_ref40.jpg
+-rw-r--r-- 1 runner runner 171596 Sep 15 10:46 p3_hq_ref30.jpg
+-rw-r--r-- 1 runner runner 171396 Sep 15 10:46 p3_hq_ref40.jpg
 ### exit=0

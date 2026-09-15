@@ -1,0 +1,95 @@
+### run 34959151306 · Tue Sep 15 10:40:07 UTC 2026 · # JOB 14: [B] stop stale (pre-deploy) containers, then bench HQ + Hires Refine (6 images). A untouched.
+=== containers before ===
+                          Active Containers in environment:                     
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━
+┃ Container ID                  ┃ App ID                    ┃ App Name ┃ Start T
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━
+└───────────────────────────────┴───────────────────────────┴──────────┴────────
+=== bench: HQ + Hires Refine ===
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.40
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=20260915 in 44.0s
+
+=== [refine] p2_hq_ref30 seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.30
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=777 in 47.8s
+
+=== [refine] p2_hq_ref40 seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.4/14 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.40
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=777 in 49.5s
+
+=== [refine] p3_hq_ref30 seed=4242 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.30
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=4242 in 44.6s
+
+=== [refine] p3_hq_ref40 seed=4242 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.4/14 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.40
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=4242 in 46.3s
+
+INDEX: [{"name": "p1_hq_ref30", "size": [1248, 1824], "seconds": 157.8}, {"name": "p1_hq_ref40", "size": [1248, 1824], "seconds": 44.0}, {"name": "p2_hq_ref30", "size": [1248, 1824], "seconds": 47.8}, {"name": "p2_hq_ref40", "size": [1248, 1824], "seconds": 49.5}, {"name": "p3_hq_ref30", "size": [1248, 1824], "seconds": 44.6}, {"name": "p3_hq_ref40", "size": [1248, 1824], "seconds": 46.3}]
+
+real	6m31.001s
+user	0m1.434s
+sys	0m0.122s
+  FILE        171396  outputs/realism_bench/02_refine/p3_hq_ref40.jpg
+  FILE       3480995  outputs/realism_bench/02_refine/p3_hq_ref40.png
+total 996
+drwxr-xr-x 2 runner runner   4096 Sep 15 10:46 .
+drwxr-xr-x 4 runner runner   4096 Sep 15 10:40 ..
+-rw-r--r-- 1 runner runner   4455 Sep 15 10:46 index.json
+-rw-r--r-- 1 runner runner 136760 Sep 15 10:42 p1_hq_ref30.jpg
+-rw-r--r-- 1 runner runner 140800 Sep 15 10:43 p1_hq_ref40.jpg
+-rw-r--r-- 1 runner runner 187016 Sep 15 10:44 p2_hq_ref30.jpg
+-rw-r--r-- 1 runner runner 187131 Sep 15 10:45 p2_hq_ref40.jpg
+-rw-r--r-- 1 runner runner 171596 Sep 15 10:46 p3_hq_ref30.jpg
+-rw-r--r-- 1 runner runner 171396 Sep 15 10:46 p3_hq_ref40.jpg
+### exit=0
