@@ -1,0 +1,104 @@
+### run 34957866958 · Tue Sep 15 10:25:41 UTC 2026 · # JOB 12: [B] realism benchmark - baseline (Fast preset) vs Highest Quality preset vs steps30/cfg4.5. Fixed seeds. A untouched.
+     4% Diffusion 1/30
+     7% Diffusion 2/30
+     9% Diffusion 3/30
+    12% Diffusion 4/30
+    15% Diffusion 5/30
+    17% Diffusion 6/30
+    20% Diffusion 7/30
+    22% Diffusion 8/30
+    25% Diffusion 9/30
+    28% Diffusion 10/30
+    30% Diffusion 11/30
+    33% Diffusion 12/30
+    35% Diffusion 13/30
+    38% Diffusion 14/30
+    41% Diffusion 15/30
+    43% Diffusion 16/30
+    46% Diffusion 17/30
+    48% Diffusion 18/30
+    51% Diffusion 19/30
+    54% Diffusion 20/30
+    56% Diffusion 21/30
+    59% Diffusion 22/30
+    61% Diffusion 23/30
+    64% Diffusion 24/30
+    67% Diffusion 25/30
+    69% Diffusion 26/30
+    72% Diffusion 27/30
+    74% Diffusion 28/30
+    77% Diffusion 29/30
+    80% Diffusion 30/30
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    99% Preparing PNG
+   100% Complete
+   done 832x1216 seed=777 in 18.1s
+
+=== [baseline] p3_s30c45 seed=4242 832x1216 steps=30 cfg=4.5 up=1.0 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+     4% Diffusion 1/30
+     7% Diffusion 2/30
+     9% Diffusion 3/30
+    12% Diffusion 4/30
+    15% Diffusion 5/30
+    17% Diffusion 6/30
+    20% Diffusion 7/30
+    22% Diffusion 8/30
+    25% Diffusion 9/30
+    28% Diffusion 10/30
+    30% Diffusion 11/30
+    33% Diffusion 12/30
+    35% Diffusion 13/30
+    38% Diffusion 14/30
+    41% Diffusion 15/30
+    43% Diffusion 16/30
+    46% Diffusion 17/30
+    48% Diffusion 18/30
+    51% Diffusion 19/30
+    54% Diffusion 20/30
+    56% Diffusion 21/30
+    59% Diffusion 22/30
+    61% Diffusion 23/30
+    64% Diffusion 24/30
+    67% Diffusion 25/30
+    69% Diffusion 26/30
+    72% Diffusion 27/30
+    74% Diffusion 28/30
+    77% Diffusion 29/30
+    80% Diffusion 30/30
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    99% Preparing PNG
+   100% Complete
+   done 832x1216 seed=4242 in 19.7s
+
+INDEX: [{"name": "p1_fast", "size": [768, 1024], "seconds": 127.7}, {"name": "p2_fast", "size": [768, 1024], "seconds": 10.7}, {"name": "p3_fast", "size": [768, 1024], "seconds": 10.4}, {"name": "p1_hq", "size": [1248, 1824], "seconds": 26.4}, {"name": "p2_hq", "size": [1248, 1824], "seconds": 34.0}, {"name": "p3_hq", "size": [1248, 1824], "seconds": 28.4}, {"name": "p1_s30c45", "size": [832, 1216], "seconds": 14.5}, {"name": "p2_s30c45", "size": [832, 1216], "seconds": 18.1}, {"name": "p3_s30c45", "size": [832, 1216], "seconds": 19.7}]
+
+real	4m50.974s
+user	0m1.508s
+sys	0m0.132s
+=== keep originals in B volume, only previews in git ===
+  FILE       3613482  outputs/realism_bench/01_baseline/p3_hq.png
+  FILE        174952  outputs/realism_bench/01_baseline/p3_s30c45.jpg
+  FILE       1662021  outputs/realism_bench/01_baseline/p3_s30c45.png
+1.6M	results/bench/01_baseline
+total 1556
+drwxr-xr-x 2 runner runner   4096 Sep 15 10:30 .
+drwxr-xr-x 3 runner runner   4096 Sep 15 10:25 ..
+-rw-r--r-- 1 runner runner   5895 Sep 15 10:30 index.json
+-rw-r--r-- 1 runner runner 163272 Sep 15 10:27 p1_fast.jpg
+-rw-r--r-- 1 runner runner 141397 Sep 15 10:28 p1_hq.jpg
+-rw-r--r-- 1 runner runner 140433 Sep 15 10:29 p1_s30c45.jpg
+-rw-r--r-- 1 runner runner 183463 Sep 15 10:28 p2_fast.jpg
+-rw-r--r-- 1 runner runner 194095 Sep 15 10:29 p2_hq.jpg
+-rw-r--r-- 1 runner runner 197042 Sep 15 10:30 p2_s30c45.jpg
+-rw-r--r-- 1 runner runner 181049 Sep 15 10:28 p3_fast.jpg
+-rw-r--r-- 1 runner runner 181013 Sep 15 10:29 p3_hq.jpg
+-rw-r--r-- 1 runner runner 174952 Sep 15 10:30 p3_s30c45.jpg
+### exit=0
