@@ -25,6 +25,7 @@ DEFAULTS = dict(
     hand_detailer=True, hand_prompt="", hand_confidence=0.30,
     detail_strength=0.20,
     hires_refine=False, refine_strength=0.30, refine_steps=12, use_fixed_vae=False,
+    model_name="Juggernaut XL Ragnarok",
 )
 
 Model = modal.Cls.from_name("juggernaut-ragnarok-web", "Model")
@@ -34,7 +35,7 @@ index = []
 for case in cases:
     c = {**DEFAULTS, **case.get("cfg", {})}
     name = case["name"]
-    print(f"\n=== [{tag}] {name} seed={case['seed']} {c['width']}x{c['height']} steps={c['steps']} cfg={c['cfg']} up={c['upscale']} refine={c['hires_refine']}/{c['refine_strength']}/{c['refine_steps']} sampler={c['sampler']}", flush=True)
+    print(f"\n=== [{tag}] {name} seed={case['seed']} {c['width']}x{c['height']} steps={c['steps']} cfg={c['cfg']} up={c['upscale']} refine={c['hires_refine']}/{c['refine_strength']}/{c['refine_steps']} sampler={c['sampler']} model={c['model_name']}", flush=True)
     t0 = time.monotonic()
     payload = None
     last_stage = ""
@@ -44,7 +45,7 @@ for case in cases:
         int(case["seed"]), bool(c["face_detailer"]), c["face_prompt"], float(c["face_confidence"]),
         bool(c["hand_detailer"]), c["hand_prompt"], float(c["hand_confidence"]), float(c["detail_strength"]),
         bool(c["hires_refine"]), float(c["refine_strength"]), int(c["refine_steps"]),
-        bool(c["use_fixed_vae"]),
+        bool(c["use_fixed_vae"]), str(c["model_name"]),
     ):
         kind, percent, stage = event[0], event[1], event[2]
         if stage != last_stage:

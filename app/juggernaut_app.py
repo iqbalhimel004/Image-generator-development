@@ -9,6 +9,15 @@ UI_PASSWORD = "Iqbal-RAG-9fK2mQ7vL4"
 app = modal.App(APP_NAME)
 model_volume = modal.Volume.from_name("juggernaut-models")
 
+# SDXL-family checkpoints available in the UI "Model" dropdown.
+# All paths live on the juggernaut-models Volume (mounted at /models).
+DEFAULT_MODEL_NAME = "Juggernaut XL Ragnarok"
+MODEL_REGISTRY = {
+    "Juggernaut XL Ragnarok": "/models/juggernautXL_ragnarokBy.safetensors",
+    "RealVisXL V5.0": "/models/checkpoints/RealVisXL_V5.0_fp16.safetensors",
+    "CyberRealistic XL v10": "/models/checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors",
+}
+
 
 # ============================================================
 # BUILD: NMKD UPSCALER
@@ -686,6 +695,12 @@ class Model:
 
         self.img2img.enable_vae_tiling()
 
+        # Multi-model: the startup (snapshotted) pipeline is the first cache entry.
+        self.current_model_name = DEFAULT_MODEL_NAME
+        self._model_cache = {
+            DEFAULT_MODEL_NAME: (self.pipe, self.img2img, self.pipe.vae),
+        }
+
         _startup_mark("img2img_setup")
 
         # ----------------------------------------
@@ -1312,6 +1327,92 @@ class Model:
 
 
     # ========================================================
+    # MODEL SELECTION (on-demand load, small VRAM cache)
+    # ========================================================
+
+    def _ensure_model(self, model_name):
+        """Make `model_name` the active pipeline; load it from the Volume
+        on first use. Keeps 1 pipeline resident on 24 GB GPUs, 2 on >= 40 GB."""
+
+        import gc
+        import os
+        import time
+        import torch
+
+        from diffusers import (
+            StableDiffusionXLPipeline,
+            StableDiffusionXLImg2ImgPipeline,
+            DPMSolverMultistepScheduler,
+        )
+
+        name = str(model_name or DEFAULT_MODEL_NAME).strip()
+        if name not in MODEL_REGISTRY:
+            raise ValueError(f"Unknown model: {name}")
+
+        if not hasattr(self, "_model_cache"):
+            self.current_model_name = DEFAULT_MODEL_NAME
+            self._model_cache = {
+                DEFAULT_MODEL_NAME: (self.pipe, self.img2img, self.pipe.vae),
+            }
+
+        if name == self.current_model_name and name in self._model_cache:
+            return
+
+        if name not in self._model_cache:
+            ckpt = MODEL_REGISTRY[name]
+            if not os.path.isfile(ckpt):
+                raise FileNotFoundError(
+                    f"Checkpoint not found on volume: {ckpt}"
+                )
+
+            total_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+            max_resident = 2 if total_gb >= 40 else 1
+            while len(self._model_cache) >= max_resident:
+                evict = next(iter(self._model_cache))
+                pipe_e, img_e, _vae_e = self._model_cache.pop(evict)
+                del pipe_e, img_e, _vae_e
+                gc.collect()
+                torch.cuda.empty_cache()
+                print(f"JUGGERNAUT_MODEL evicted={evict}", flush=True)
+
+            started = time.monotonic()
+            pipe = StableDiffusionXLPipeline.from_single_file(
+                ckpt,
+                config="stabilityai/stable-diffusion-xl-base-1.0",
+                torch_dtype=torch.float16,
+                use_safetensors=True,
+            ).to("cuda")
+            pipe.text_encoder.to(device="cuda", dtype=torch.float16)
+            pipe.text_encoder_2.to(device="cuda", dtype=torch.float16)
+            pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+                self._scheduler_base_config,
+                algorithm_type="sde-dpmsolver++",
+                use_karras_sigmas=True,
+            )
+            pipe.enable_vae_tiling()
+
+            img2img = StableDiffusionXLImg2ImgPipeline(**pipe.components)
+            img2img.scheduler = DPMSolverMultistepScheduler.from_config(
+                self._scheduler_base_config,
+                algorithm_type="sde-dpmsolver++",
+                use_karras_sigmas=True,
+            )
+            img2img.enable_vae_tiling()
+
+            self._model_cache[name] = (pipe, img2img, pipe.vae)
+            print(
+                f"JUGGERNAUT_MODEL loaded={name} "
+                f"seconds={time.monotonic() - started:.1f}",
+                flush=True,
+            )
+
+        entry = self._model_cache.pop(name)
+        self._model_cache[name] = entry  # LRU: most recent last
+        self.pipe, self.img2img, self.vae_original = entry
+        self.current_model_name = name
+        print(f"JUGGERNAUT_MODEL active={name}", flush=True)
+
+    # ========================================================
     # VAE SELECTION
     # ========================================================
 
@@ -1839,8 +1940,10 @@ class Model:
         refine_strength=0.30,
         refine_steps=12,
         use_fixed_vae=False,
+        model_name=DEFAULT_MODEL_NAME,
     ):
 
+        self._ensure_model(model_name)
         self._set_sampler(sampler)
         self._select_vae(bool(use_fixed_vae))
 
@@ -2346,6 +2449,7 @@ def web():
         refine_steps,
         realism_preset,
         use_fixed_vae,
+        model_choice,
         request: gr.Request,
     ):
 
@@ -2786,6 +2890,7 @@ def web():
                     float(refine_strength),
                     int(refine_steps),
                     bool(use_fixed_vae),
+                    str(model_choice or DEFAULT_MODEL_NAME),
                 )
             ):
 
@@ -3116,6 +3221,7 @@ def web():
                             gallery_media,
                             (
                                 f"Seed: {used_seed} | "
+                                f"{model_choice} | "
                                 f"{mode} | "
                                 f"{out_width}x{out_height} | "
                                 f"{_timing_image_seconds:.1f}s"
@@ -3133,7 +3239,8 @@ def web():
                             if _prompt_info_block
                             else ""
                         )
-                        + f"GPU: {gpu_choice} | "
+                        + f"Model: {model_choice} | "
+                        f"GPU: {gpu_choice} | "
                         f"Seeds: {', '.join(seeds)} | "
                         f"Base: {width}x{height} | "
                         f"Steps: {main_steps} | "
@@ -3791,6 +3898,17 @@ def web():
                     interactive=True,
                 )
 
+                model_choice = gr.Dropdown(
+                    choices=list(MODEL_REGISTRY.keys()),
+                    value=DEFAULT_MODEL_NAME,
+                    label="Model",
+                    info=(
+                        "SDXL checkpoint. প্রথমবার বদলালে ~১০–২০ সেকেন্ড লোড হয়; "
+                        "একই মডেলে পরের ছবিগুলো সাথে সাথে।"
+                    ),
+                    interactive=True,
+                )
+
                 sampler = gr.Dropdown(
                     choices=[
                         "DPM++ 2M SDE Karras",
@@ -4229,6 +4347,7 @@ def web():
                 refine_steps,
                 realism_preset,
                 use_fixed_vae,
+                model_choice,
             ],
             outputs=[
                 gallery,
