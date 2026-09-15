@@ -1,0 +1,54 @@
+### run 34940065399 · Tue Sep 15 07:06:55 UTC 2026 · # JOB 06 (retry of 04): deploy juggernaut app to account-b (unchanged source). Builds images (CPU only). A untouched.
+account-b
+=== preflight: volume present? ===
+    "filename": "adetailer",	    "size": "4.0 KiB"
+    "filename": "outputs",	    "size": "4.0 KiB"
+    "filename": "juggernaut_app_backup_v2.py",	    "size": "28.2 KiB"
+    "filename": "juggernaut_app_backup_before_progress.py",	    "size": "34.1 KiB"
+    "filename": "juggernaut_app_backup_before_gpu_selector.py",	    "size": "45.0 KiB"
+    "filename": "juggernaut_app_backup_before_gpu_warmup.py",	    "size": "46.2 KiB"
+    "filename": "juggernaut_app_backup_before_stop_time.py",	    "size": "48.4 KiB"
+    "filename": "juggernaut_app_backup_before_bn_translation.py",	    "size": "48.4 KiB"
+    "filename": "first_test.png",	    "size": "1.1 MiB"
+    "filename": "juggernaut_app.py",	    "size": "90.1 KiB"
+    "filename": "juggernautXL_ragnarokBy.safetensors",	    "size": "6.6 GiB"
+=== deploy ===
+syntax OK
+✓ Created objects.
+├── 🔨 Created mount 
+│   /home/runner/work/Image-generator-development/Image-generator-development/ap
+│   p/juggernaut_app.py
+├── 🔨 Created web function web => 
+│   https://iqbal-himel018--juggernaut-ragnarok-web-web.modal.run
+├── 🔨 Created function _download_bn_en_translator.
+├── 🔨 Created function download_nmkd.
+├── 🔨 Created function BengaliTranslator.*.
+└── 🔨 Created function Model.*.
+✓ App deployed in 1.144s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+
+real	0m1.735s
+user	0m0.544s
+sys	0m0.071s
+=== apps in B ===
+                                            Apps                                
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━┳━
+┃ App ID                    ┃ Description  ┃ State    ┃ Tasks ┃ Created at    ┃ 
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━╇━
+│ ap-L4Dce4S9kDiU4mEKgzaygb │ juggernaut-… │ deployed │ 0     │ 2026-09-15    │ 
+│                           │              │          │       │ 06:56 UTC     │ 
+└───────────────────────────┴──────────────┴──────────┴───────┴───────────────┴─
+=== apps json ===
+[
+  {
+    "app_id": "ap-L4Dce4S9kDiU4mEKgzaygb",
+    "description": "juggernaut-ragnarok-web",
+    "state": "deployed",
+    "tasks": "0",
+    "created_at": "2026-09-15 06:56:17+00:00",
+    "stopped_at": null
+  }
+]
+### exit=0
