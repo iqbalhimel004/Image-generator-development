@@ -2739,7 +2739,7 @@ def web():
 
         def _out(g, i, p, result=None):
             # main gallery, settings text, main progress, local progress, local result
-            return (g, i, p, p, result if result is not None else gr.skip())
+            return (g, i, p, p)
 
         background, mask = _mask_from_editor(editor_value)
 
@@ -4407,20 +4407,6 @@ def web():
                     interactive=True,
                 )
 
-                prompt = gr.Textbox(
-                    label="Prompt",
-                    lines=6,
-                    placeholder="Describe the image...",
-                    elem_id="prompt_box",
-                )
-
-                negative_prompt = gr.Textbox(
-                    label="Negative Prompt",
-                    lines=3,
-                    value="",
-                    elem_id="negative_box",
-                )
-
                 auto_translate = gr.Checkbox(
                     value=True,
                     label="Auto Translate Bangla → English",
@@ -4431,297 +4417,405 @@ def web():
                     ),
                 )
 
-                with gr.Accordion(
-                    "Advanced Generation Settings",
-                    open=False,
-                ):
+                realism_preset = gr.Checkbox(
+                    value=False,
+                    label="Realism Preset",
+                    info=(
+                        "প্রম্পটে RAW-photo/skin-texture শব্দ ও "
+                        "negative-এ cgi/plastic/airbrushed যোগ করে"
+                    ),
+                )
 
-                    aspect_ratio = gr.Radio(
-                        choices=[
-                            "Custom",
-                            "Portrait 3:4",
-                            "Square 1:1",
-                            "Landscape 4:3",
-                        ],
-                        value="Custom",
-                        label="Aspect Ratio Shortcut",
-                        info=(
-                            "Keeps approximately the current pixel workload. "
-                            "You can still edit Width/Height manually."
-                        ),
-                    )
-
-                    swap_dimensions_button = gr.Button(
-                        "↔ Swap Width / Height",
-                        variant="secondary",
-                    )
-
-                    with gr.Row():
-
-                        width = gr.Number(
-                            value=768,
-                            precision=0,
-                            minimum=256,
-                            maximum=1536,
-                            label="Width",
+                with gr.Tabs(elem_id="main_tabs"):
+                    with gr.Tab("✨ Generate", id="tab_generate"):
+                        prompt = gr.Textbox(
+                            label="Prompt",
+                            lines=6,
+                            placeholder="Describe the image...",
+                            elem_id="prompt_box",
                         )
 
-                        height = gr.Number(
-                            value=1024,
-                            precision=0,
-                            minimum=256,
-                            maximum=1536,
-                            label="Height",
+                        negative_prompt = gr.Textbox(
+                            label="Negative Prompt",
+                            lines=3,
+                            value="",
+                            elem_id="negative_box",
                         )
 
-                    with gr.Row():
+                        with gr.Accordion(
+                            "Advanced Generation Settings",
+                            open=False,
+                        ):
 
-                        main_steps = gr.Number(
-                            value=20,
-                            precision=0,
-                            minimum=1,
-                            maximum=100,
-                            label="Main Steps",
+                            aspect_ratio = gr.Radio(
+                                choices=[
+                                    "Custom",
+                                    "Portrait 3:4",
+                                    "Square 1:1",
+                                    "Landscape 4:3",
+                                ],
+                                value="Custom",
+                                label="Aspect Ratio Shortcut",
+                                info=(
+                                    "Keeps approximately the current pixel workload. "
+                                    "You can still edit Width/Height manually."
+                                ),
+                            )
+
+                            swap_dimensions_button = gr.Button(
+                                "↔ Swap Width / Height",
+                                variant="secondary",
+                            )
+
+                            with gr.Row():
+
+                                width = gr.Number(
+                                    value=768,
+                                    precision=0,
+                                    minimum=256,
+                                    maximum=1536,
+                                    label="Width",
+                                )
+
+                                height = gr.Number(
+                                    value=1024,
+                                    precision=0,
+                                    minimum=256,
+                                    maximum=1536,
+                                    label="Height",
+                                )
+
+                            with gr.Row():
+
+                                main_steps = gr.Number(
+                                    value=20,
+                                    precision=0,
+                                    minimum=1,
+                                    maximum=100,
+                                    label="Main Steps",
+                                )
+
+                                cfg = gr.Number(
+                                    value=3.5,
+                                    precision=2,
+                                    minimum=1.0,
+                                    maximum=15.0,
+                                    label="CFG Scale",
+                                )
+
+                            with gr.Row():
+
+                                use_fixed_vae = gr.Checkbox(
+                                    value=False,
+                                    visible=False,
+                                    label="VAE fp16-fix",
+                                    info="রং/কনট্রাস্ট ও ছোট আর্টিফ্যাক্ট উন্নতির চেষ্টা",
+                                )
+                                hires_refine = gr.Checkbox(
+                                    value=False,
+                                    label="Hires Refine",
+                                    info=(
+                                        "Upscale-এর পরে মডেল দিয়ে "
+                                        "ত্বক/চুল/কাপড়ের টেক্সচার "
+                                        "নতুন করে আঁকে (ধীর, বেশি রিয়েল)"
+                                    ),
+                                )
+                                refine_strength = gr.Slider(
+                                    minimum=0.10,
+                                    maximum=0.60,
+                                    step=0.05,
+                                    value=0.30,
+                                    label="Refine Strength",
+                                    info="0.25–0.35 নিরাপদ; বেশি হলে ছবি বদলে যায়",
+                                )
+                                refine_steps = gr.Slider(
+                                    minimum=6,
+                                    maximum=30,
+                                    step=1,
+                                    value=12,
+                                    label="Refine Steps",
+                                )
+                                upscale_factor = gr.Number(
+                                    value=1.0,
+                                    precision=2,
+                                    minimum=1.0,
+                                    maximum=4.0,
+                                    label="Upscale ×",
+                                    info=(
+                                        "1.0 = off; e.g. "
+                                        "1.25, 1.4, 1.5, 2.0"
+                                    ),
+                                )
+
+                                detail_steps = gr.Number(
+                                    value=8,
+                                    precision=0,
+                                    minimum=1,
+                                    maximum=50,
+                                    label="Detailer Steps",
+                                )
+
+                        mode.change(
+                            fn=apply_preset,
+                            inputs=mode,
+                            outputs=[
+                                width,
+                                height,
+                                main_steps,
+                                cfg,
+                                upscale_factor,
+                                detail_steps,
+                                hires_refine,
+                                realism_preset,
+                            ],
+                            queue=False,
                         )
 
-                        cfg = gr.Number(
-                            value=3.5,
-                            precision=2,
-                            minimum=1.0,
-                            maximum=15.0,
-                            label="CFG Scale",
+                        aspect_ratio.input(
+                            fn=apply_aspect_shortcut,
+                            inputs=[
+                                aspect_ratio,
+                                width,
+                                height,
+                            ],
+                            outputs=[
+                                width,
+                                height,
+                            ],
+                            queue=False,
                         )
 
-                    with gr.Row():
+                        swap_dimensions_button.click(
+                            fn=swap_width_height,
+                            inputs=[
+                                width,
+                                height,
+                                aspect_ratio,
+                            ],
+                            outputs=[
+                                width,
+                                height,
+                                aspect_ratio,
+                            ],
+                            queue=False,
+                        )
 
-                        realism_preset = gr.Checkbox(
-                            value=False,
-                            label="Realism Preset",
-                            info=(
-                                "প্রম্পটে RAW-photo/skin-texture শব্দ ও "
-                                "negative-এ cgi/plastic/airbrushed যোগ করে"
+                        width.input(
+                            fn=reset_aspect_shortcut,
+                            inputs=None,
+                            outputs=aspect_ratio,
+                            queue=False,
+                        )
+
+                        height.input(
+                            fn=reset_aspect_shortcut,
+                            inputs=None,
+                            outputs=aspect_ratio,
+                            queue=False,
+                        )
+
+                        mode.change(
+                            fn=reset_aspect_shortcut,
+                            inputs=None,
+                            outputs=aspect_ratio,
+                            queue=False,
+                        )
+
+                        with gr.Row():
+
+                            seed = gr.Number(
+                                value=-1,
+                                precision=0,
+                                label="Seed (-1 = Random)",
+                            )
+
+                            image_count = gr.Slider(
+                                minimum=1,
+                                maximum=4,
+                                value=2,
+                                step=1,
+                                label="Number of Images",
+                            )
+
+                        gr.Markdown("## Detailer")
+
+                        with gr.Row():
+
+                            face_detailer = gr.Checkbox(
+                                value=True,
+                                label="Face Detailer",
+                            )
+
+                            hand_detailer = gr.Checkbox(
+                                value=False,
+                                label="Hand Detailer",
+                            )
+
+                        face_prompt = gr.Textbox(
+                            label="Face Detail Prompt",
+                            lines=2,
+                            elem_id="face_prompt_box",
+                            value=(
+                                "realistic youthful adult face, "
+                                "neutral natural skin tone, "
+                                "fine pores, subtle skin microtexture, "
+                                "realistic eyes, natural lips, "
+                                "minimal makeup, "
+                                "true-to-life photography"
                             ),
                         )
-                        use_fixed_vae = gr.Checkbox(
-                            value=False,
+
+                        hand_prompt = gr.Textbox(
+                            label="Hand Detail Prompt",
+                            lines=2,
+                            elem_id="hand_prompt_box",
                             visible=False,
-                            label="VAE fp16-fix",
-                            info="রং/কনট্রাস্ট ও ছোট আর্টিফ্যাক্ট উন্নতির চেষ্টা",
-                        )
-                        hires_refine = gr.Checkbox(
-                            value=False,
-                            label="Hires Refine",
-                            info=(
-                                "Upscale-এর পরে মডেল দিয়ে "
-                                "ত্বক/চুল/কাপড়ের টেক্সচার "
-                                "নতুন করে আঁকে (ধীর, বেশি রিয়েল)"
+                            value=(
+                                "realistic human hands, "
+                                "five natural fingers, "
+                                "correct hand anatomy, "
+                                "natural skin texture"
                             ),
                         )
-                        refine_strength = gr.Slider(
-                            minimum=0.10,
-                            maximum=0.60,
+
+                        with gr.Row():
+
+                            face_confidence = gr.Slider(
+                                0.10,
+                                0.90,
+                                value=0.30,
+                                step=0.05,
+                                label="Face Confidence",
+                            )
+
+                            hand_confidence = gr.Slider(
+                                0.10,
+                                0.90,
+                                value=0.30,
+                                step=0.05,
+                                label="Hand Confidence",
+                                visible=False,
+                            )
+
+                        detail_strength = gr.Slider(
+                            0.10,
+                            0.50,
+                            value=0.20,
                             step=0.05,
-                            value=0.30,
-                            label="Refine Strength",
-                            info="0.25–0.35 নিরাপদ; বেশি হলে ছবি বদলে যায়",
+                            label="Detailer Strength",
                         )
-                        refine_steps = gr.Slider(
-                            minimum=6,
-                            maximum=30,
-                            step=1,
-                            value=12,
-                            label="Refine Steps",
+
+                        face_detailer.change(
+                            fn=toggle_face_detailer_controls,
+                            inputs=face_detailer,
+                            outputs=[
+                                face_prompt,
+                                face_confidence,
+                            ],
+                            queue=False,
                         )
-                        upscale_factor = gr.Number(
-                            value=1.0,
-                            precision=2,
-                            minimum=1.0,
-                            maximum=4.0,
-                            label="Upscale ×",
-                            info=(
-                                "1.0 = off; e.g. "
-                                "1.25, 1.4, 1.5, 2.0"
+
+                        hand_detailer.change(
+                            fn=toggle_hand_detailer_controls,
+                            inputs=hand_detailer,
+                            outputs=[
+                                hand_prompt,
+                                hand_confidence,
+                            ],
+                            queue=False,
+                        )
+
+                    with gr.Tab("🖌️ Inpaint", id="tab_inpaint"):
+                        gr.Markdown(
+                            "ছবি আপলোড করুন **বা** উপরের গ্যালারিতে একটা ছবি নির্বাচন করে "
+                            "নিচের বাটনে পাঠান → ব্রাশ (সাদা) দিয়ে যে অংশ বদলাতে চান সেটা আঁকুন → "
+                            "প্রম্পটে লিখুন ওখানে কী চান → **Inpaint**। শুধু আঁকা অংশ বদলাবে, "
+                            "বাকি ছবি অক্ষত। ফল উপরের *Generated Images*-এ আসবে (download/zoom আগের মতো)। "
+                            "Model, GPU, Sampler, Auto Translate, Realism Preset — উপরের মূল সেটিংস থেকে নেওয়া হয়।"
+                        )
+                        inpaint_editor = gr.ImageEditor(
+                            label="Image + mask (draw with the brush)",
+                            type="pil",
+                            sources=["upload", "clipboard"],
+                            brush=gr.Brush(
+                                colors=["#ffffff"],
+                                default_color="#ffffff",
+                                color_mode="fixed",
+                                default_size=40,
                             ),
+                            eraser=gr.Eraser(default_size=40),
+                            layers=True,
+                            transforms=[],
+                            height=640,
+                            elem_id="inpaint_editor",
                         )
-
-                        detail_steps = gr.Number(
-                            value=8,
-                            precision=0,
-                            minimum=1,
-                            maximum=50,
-                            label="Detailer Steps",
+                        send_to_inpaint = gr.Button(
+                            "⬆ Send selected gallery image to Inpaint",
+                            size="sm",
                         )
-
-                mode.change(
-                    fn=apply_preset,
-                    inputs=mode,
-                    outputs=[
-                        width,
-                        height,
-                        main_steps,
-                        cfg,
-                        upscale_factor,
-                        detail_steps,
-                        hires_refine,
-                        realism_preset,
-                    ],
-                    queue=False,
-                )
-
-                aspect_ratio.input(
-                    fn=apply_aspect_shortcut,
-                    inputs=[
-                        aspect_ratio,
-                        width,
-                        height,
-                    ],
-                    outputs=[
-                        width,
-                        height,
-                    ],
-                    queue=False,
-                )
-
-                swap_dimensions_button.click(
-                    fn=swap_width_height,
-                    inputs=[
-                        width,
-                        height,
-                        aspect_ratio,
-                    ],
-                    outputs=[
-                        width,
-                        height,
-                        aspect_ratio,
-                    ],
-                    queue=False,
-                )
-
-                width.input(
-                    fn=reset_aspect_shortcut,
-                    inputs=None,
-                    outputs=aspect_ratio,
-                    queue=False,
-                )
-
-                height.input(
-                    fn=reset_aspect_shortcut,
-                    inputs=None,
-                    outputs=aspect_ratio,
-                    queue=False,
-                )
-
-                mode.change(
-                    fn=reset_aspect_shortcut,
-                    inputs=None,
-                    outputs=aspect_ratio,
-                    queue=False,
-                )
-
-                with gr.Row():
-
-                    seed = gr.Number(
-                        value=-1,
-                        precision=0,
-                        label="Seed (-1 = Random)",
-                    )
-
-                    image_count = gr.Slider(
-                        minimum=1,
-                        maximum=4,
-                        value=2,
-                        step=1,
-                        label="Number of Images",
-                    )
-
-                gr.Markdown("## Detailer")
-
-                with gr.Row():
-
-                    face_detailer = gr.Checkbox(
-                        value=True,
-                        label="Face Detailer",
-                    )
-
-                    hand_detailer = gr.Checkbox(
-                        value=False,
-                        label="Hand Detailer",
-                    )
-
-                face_prompt = gr.Textbox(
-                    label="Face Detail Prompt",
-                    lines=2,
-                    elem_id="face_prompt_box",
-                    value=(
-                        "realistic youthful adult face, "
-                        "neutral natural skin tone, "
-                        "fine pores, subtle skin microtexture, "
-                        "realistic eyes, natural lips, "
-                        "minimal makeup, "
-                        "true-to-life photography"
-                    ),
-                )
-
-                hand_prompt = gr.Textbox(
-                    label="Hand Detail Prompt",
-                    lines=2,
-                    elem_id="hand_prompt_box",
-                    visible=False,
-                    value=(
-                        "realistic human hands, "
-                        "five natural fingers, "
-                        "correct hand anatomy, "
-                        "natural skin texture"
-                    ),
-                )
-
-                with gr.Row():
-
-                    face_confidence = gr.Slider(
-                        0.10,
-                        0.90,
-                        value=0.30,
-                        step=0.05,
-                        label="Face Confidence",
-                    )
-
-                    hand_confidence = gr.Slider(
-                        0.10,
-                        0.90,
-                        value=0.30,
-                        step=0.05,
-                        label="Hand Confidence",
-                        visible=False,
-                    )
-
-                detail_strength = gr.Slider(
-                    0.10,
-                    0.50,
-                    value=0.20,
-                    step=0.05,
-                    label="Detailer Strength",
-                )
-
-                face_detailer.change(
-                    fn=toggle_face_detailer_controls,
-                    inputs=face_detailer,
-                    outputs=[
-                        face_prompt,
-                        face_confidence,
-                    ],
-                    queue=False,
-                )
-
-                hand_detailer.change(
-                    fn=toggle_hand_detailer_controls,
-                    inputs=hand_detailer,
-                    outputs=[
-                        hand_prompt,
-                        hand_confidence,
-                    ],
-                    queue=False,
-                )
-
+                        inpaint_prompt = gr.Textbox(
+                            label="Inpaint Prompt (বাংলা / English)",
+                            lines=3,
+                            placeholder="আঁকা অংশে কী চান, সেটা লিখুন...",
+                            elem_id="inpaint_prompt_box",
+                        )
+                        inpaint_negative = gr.Textbox(
+                            label="Inpaint Negative Prompt",
+                            lines=2,
+                            elem_id="inpaint_negative_box",
+                        )
+                        inpaint_strength = gr.Slider(
+                            minimum=0.2,
+                            maximum=1.0,
+                            step=0.05,
+                            value=0.75,
+                            label="Strength",
+                            info="0.35–0.5 = রং/টেক্সচার বদল (গঠন থাকে) · 0.75–1.0 = নতুন বস্তু/অংশ",
+                        )
+                        with gr.Row():
+                            inpaint_blur = gr.Slider(
+                                minimum=0, maximum=48, step=1, value=12,
+                                label="Mask Blur (px)",
+                            )
+                            inpaint_padding = gr.Slider(
+                                minimum=0, maximum=256, step=8, value=64,
+                                label="Context Padding (px)",
+                            )
+                        with gr.Row():
+                            inpaint_steps = gr.Number(
+                                value=34, precision=0, minimum=8, maximum=60,
+                                label="Steps",
+                            )
+                            inpaint_cfg = gr.Number(
+                                value=4.0, precision=1, minimum=1.0, maximum=15.0,
+                                label="CFG",
+                            )
+                        with gr.Row():
+                            inpaint_seed = gr.Number(
+                                value=-1, precision=0, label="Seed (-1 = Random)",
+                            )
+                            inpaint_count = gr.Slider(
+                                minimum=1, maximum=4, step=1, value=1,
+                                label="Variations",
+                            )
+                        with gr.Row():
+                            inpaint_refine = gr.Checkbox(
+                                value=False,
+                                label="Hires Refine (inpaint অংশে)",
+                            )
+                            inpaint_refine_strength = gr.Slider(
+                                minimum=0.1, maximum=0.6, step=0.05, value=0.25,
+                                label="Refine Strength",
+                            )
+                        inpaint_button = gr.Button(
+                            "🖌️ Inpaint",
+                            variant="primary",
+                            elem_id="inpaint_button",
+                        )
+                        inpaint_progress = gr.HTML(
+                            value="",
+                            elem_id="inpaint_progress",
+                        )
 
             with gr.Column(scale=7, elem_id="desktop_output"):
                 generate_button = gr.Button(
@@ -4782,115 +4876,6 @@ def web():
 
 
 
-        # ====================================================
-        # INPAINT SECTION (full width, below the workspace)
-        # ====================================================
-        with gr.Accordion(
-            "🖌️ Inpaint — ছবির অংশ এডিট (ব্রাশে মার্ক করুন)",
-            open=False,
-            elem_id="inpaint_section",
-        ):
-            gr.Markdown(
-                "ছবি আপলোড করুন **বা** উপরের গ্যালারিতে একটা ছবি নির্বাচন করে "
-                "নিচের বাটনে পাঠান → ব্রাশ (সাদা) দিয়ে যে অংশ বদলাতে চান সেটা আঁকুন → "
-                "প্রম্পটে লিখুন ওখানে কী চান → **Inpaint**। শুধু আঁকা অংশ বদলাবে, "
-                "বাকি ছবি অক্ষত। ফল উপরের *Generated Images*-এ আসবে (download/zoom আগের মতো)। "
-                "Model, GPU, Sampler, Auto Translate, Realism Preset — উপরের মূল সেটিংস থেকে নেওয়া হয়।"
-            )
-            with gr.Row():
-                with gr.Column(scale=6):
-                    inpaint_editor = gr.ImageEditor(
-                        label="Image + mask (draw with the brush)",
-                        type="pil",
-                        sources=["upload", "clipboard"],
-                        brush=gr.Brush(
-                            colors=["#ffffff"],
-                            default_color="#ffffff",
-                            color_mode="fixed",
-                            default_size=40,
-                        ),
-                        eraser=gr.Eraser(default_size=40),
-                        layers=True,
-                        transforms=[],
-                        height=640,
-                        elem_id="inpaint_editor",
-                    )
-                    send_to_inpaint = gr.Button(
-                        "⬆ Send selected gallery image to Inpaint",
-                        size="sm",
-                    )
-                with gr.Column(scale=4):
-                    inpaint_prompt = gr.Textbox(
-                        label="Inpaint Prompt (বাংলা / English)",
-                        lines=3,
-                        placeholder="আঁকা অংশে কী চান, সেটা লিখুন...",
-                        elem_id="inpaint_prompt_box",
-                    )
-                    inpaint_negative = gr.Textbox(
-                        label="Inpaint Negative Prompt",
-                        lines=2,
-                        elem_id="inpaint_negative_box",
-                    )
-                    inpaint_strength = gr.Slider(
-                        minimum=0.2,
-                        maximum=1.0,
-                        step=0.05,
-                        value=0.75,
-                        label="Strength",
-                        info="0.35–0.5 = রং/টেক্সচার বদল (গঠন থাকে) · 0.75–1.0 = নতুন বস্তু/অংশ",
-                    )
-                    with gr.Row():
-                        inpaint_blur = gr.Slider(
-                            minimum=0, maximum=48, step=1, value=12,
-                            label="Mask Blur (px)",
-                        )
-                        inpaint_padding = gr.Slider(
-                            minimum=0, maximum=256, step=8, value=64,
-                            label="Context Padding (px)",
-                        )
-                    with gr.Row():
-                        inpaint_steps = gr.Number(
-                            value=34, precision=0, minimum=8, maximum=60,
-                            label="Steps",
-                        )
-                        inpaint_cfg = gr.Number(
-                            value=4.0, precision=1, minimum=1.0, maximum=15.0,
-                            label="CFG",
-                        )
-                    with gr.Row():
-                        inpaint_seed = gr.Number(
-                            value=-1, precision=0, label="Seed (-1 = Random)",
-                        )
-                        inpaint_count = gr.Slider(
-                            minimum=1, maximum=4, step=1, value=1,
-                            label="Variations",
-                        )
-                    with gr.Row():
-                        inpaint_refine = gr.Checkbox(
-                            value=False,
-                            label="Hires Refine (inpaint অংশে)",
-                        )
-                        inpaint_refine_strength = gr.Slider(
-                            minimum=0.1, maximum=0.6, step=0.05, value=0.25,
-                            label="Refine Strength",
-                        )
-                    inpaint_button = gr.Button(
-                        "🖌️ Inpaint",
-                        variant="primary",
-                        elem_id="inpaint_button",
-                    )
-                    inpaint_progress = gr.HTML(
-                        value="",
-                        elem_id="inpaint_progress",
-                    )
-                    inpaint_result = gr.Image(
-                        label="Inpaint result (latest) — সব ফল উপরের Generated Images-এও",
-                        type="filepath",
-                        interactive=False,
-                        height=420,
-                        elem_id="inpaint_result",
-                    )
-
         send_to_inpaint.click(
             fn=send_original_to_inpaint,
             inputs=original_file,
@@ -4932,7 +4917,6 @@ def web():
                 generation_info,
                 progress_display,
                 inpaint_progress,
-                inpaint_result,
             ],
             concurrency_limit=1,
             show_progress="minimal",
