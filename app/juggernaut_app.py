@@ -121,7 +121,12 @@ class BengaliTranslator:
     """
 
     GEMINI_TIMEOUT_SECONDS = 20
-    GEMINI_ATTEMPTS = 2
+
+    # Tried in order; a model that is retired/404s is skipped automatically.
+    GEMINI_FALLBACK_MODELS = (
+        "gemini-3.5-flash-lite",
+        "gemini-flash-latest",
+    )
 
     GEMINI_INSTRUCTIONS = (
         "You prepare prompts for a Stable Diffusion XL (Juggernaut) image "
@@ -187,7 +192,7 @@ class BengaliTranslator:
             os.environ.get("GEMINI_API_KEY", "").strip()
         )
         self.gemini_model = (
-            os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
+            os.environ.get("GEMINI_MODEL", "gemini-3.6-flash").strip()
         )
 
         print(
@@ -248,7 +253,7 @@ class BengaliTranslator:
 
         return result.strip()
 
-    def _gemini_request(self, payload):
+    def _gemini_request(self, payload, model):
         """Single HTTPS call to Gemini generateContent (stdlib only)."""
 
         import json
@@ -256,7 +261,7 @@ class BengaliTranslator:
 
         url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.gemini_model}:generateContent"
+            f"{model}:generateContent"
         )
 
         body = json.dumps(
@@ -319,22 +324,31 @@ class BengaliTranslator:
 
         last_error = None
 
-        for attempt in range(1, self.GEMINI_ATTEMPTS + 1):
+        candidates = [self.gemini_model] + [
+            m for m in self.GEMINI_FALLBACK_MODELS
+            if m != self.gemini_model
+        ]
+
+        result = None
+
+        for index, model in enumerate(candidates):
             try:
-                result = self._gemini_request(payload)
+                result = self._gemini_request(payload, model)
+                self.gemini_model_used = model
                 break
             except Exception as error:  # noqa: BLE001
                 last_error = error
                 print(
-                    "JUGGERNAUT_TRANSLATE gemini attempt "
-                    f"{attempt} failed: {error!r}",
+                    "JUGGERNAUT_TRANSLATE gemini model "
+                    f"{model} failed: {error!r}",
                     flush=True,
                 )
-                if attempt < self.GEMINI_ATTEMPTS:
-                    time.sleep(1.0)
-        else:
+                if index < len(candidates) - 1:
+                    time.sleep(0.5)
+
+        if result is None:
             raise RuntimeError(
-                f"gemini failed after {self.GEMINI_ATTEMPTS} attempts: "
+                f"gemini failed for all models {candidates}: "
                 f"{last_error!r}"
             )
 
@@ -407,7 +421,7 @@ class BengaliTranslator:
                 result = self._translate_with_gemini(fields)
                 print(
                     "JUGGERNAUT_TRANSLATE engine=gemini "
-                    f"model={self.gemini_model} "
+                    f"model={getattr(self, 'gemini_model_used', self.gemini_model)} "
                     f"seconds={time.monotonic() - started:.2f}",
                     flush=True,
                 )
