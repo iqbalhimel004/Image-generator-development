@@ -1,53 +1,35 @@
-### run 34959151306 · Tue Sep 15 10:40:07 UTC 2026 · # JOB 14: [B] stop stale (pre-deploy) containers, then bench HQ + Hires Refine (6 images). A untouched.
-=== containers before ===
-                          Active Containers in environment:                     
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━
-┃ Container ID                  ┃ App ID                    ┃ App Name ┃ Start T
-┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━
-└───────────────────────────────┴───────────────────────────┴──────────┴────────
-=== bench: HQ + Hires Refine ===
-     1% Preparing GPU
-     1% Prompt analyzed
-    82% Face Detailer
-    88% Face Detailer complete
-    89% Hand Detailer
-    94% Hand Detailer complete
-    95% Upscaling 1.5x
+### run 34959914047 · Tue Sep 15 10:48:37 UTC 2026 · # JOB 15: [B] fetch sdxl-vae-fp16-fix to Volume, golden backup, deploy VAE+Realism-preset version, stop stale containers, bench. A untouched.
+=== VAE weights -> volume ===
+Fetching 2 files:   0%|          | 0/2 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 2 files: 100%|██████████| 2/2 [00:02<00:00,  1.07s/it]Fetching 2 files: 100%|██████████| 2/2 [00:02<00:00,  1.07s/it]
+/tmp/vae ['.cache', 'config.json', 'diffusion_pytorch_model.safetensors']
+  FILE           191  sdxl-vae-fp16-fix/.cache/huggingface/CACHEDIR.TAG
+  FILE           631  sdxl-vae-fp16-fix/config.json
+  FILE     334643238  sdxl-vae-fp16-fix/diffusion_pytorch_model.safetensors
+=== golden backup + deploy ===
+Traceback (most recent call last):
+  File "/home/runner/work/Image-generator-development/Image-generator-development/tools/volsync.py", line 39, in <module>
+    with open(dst, "wb") as f:
+         ^^^^^^^^^^^^^^^
+IsADirectoryError: [Errno 21] Is a directory: '/tmp/golden/stable-2026-09-15_10-48-45/'
+uploaded /tmp/golden/stable-2026-09-15_10-48-45 -> juggernaut-backups:/golden/stable-2026-09-15_10-48-45
+  FILE           116  golden/stable-2026-09-15_10-48-45/RESTORE_POINT.txt
+syntax OK
+✓ App deployed in 1.555s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+=== stop stale containers ===
+stopping ta-01M2JAEJJ7JG565WX23W39HKMR
+Aborted: no interactive terminal detected. Rerun with --yes (-y) to skip confirmation.
+=== bench: VAE + realism preset ===
     98% Upscale complete
-    98% Hires refine 0.40
     99% Preparing PNG
    100% Complete
-   done 1248x1824 seed=20260915 in 44.0s
+   done 1248x1824 seed=20260915 in 24.8s
 
-=== [refine] p2_hq_ref30 seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
-     1% Preparing GPU
-     1% Prompt analyzed
-    82% Face Detailer
-    88% Face Detailer complete
-    89% Hand Detailer
-    94% Hand Detailer complete
-    95% Upscaling 1.5x
-    98% Upscale complete
-    98% Hires refine 0.30
-    99% Preparing PNG
-   100% Complete
-   done 1248x1824 seed=777 in 47.8s
-
-=== [refine] p2_hq_ref40 seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.4/14 sampler=DPM++ 2M SDE Karras
-     1% Preparing GPU
-     1% Prompt analyzed
-    82% Face Detailer
-    88% Face Detailer complete
-    89% Hand Detailer
-    94% Hand Detailer complete
-    95% Upscaling 1.5x
-    98% Upscale complete
-    98% Hires refine 0.40
-    99% Preparing PNG
-   100% Complete
-   done 1248x1824 seed=777 in 49.5s
-
-=== [refine] p3_hq_ref30 seed=4242 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
+=== [vaepreset] p1_hq_preset_ref30 seed=20260915 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
      1% Preparing GPU
      1% Prompt analyzed
     82% Face Detailer
@@ -59,9 +41,9 @@
     98% Hires refine 0.30
     99% Preparing PNG
    100% Complete
-   done 1248x1824 seed=4242 in 44.6s
+   done 1248x1824 seed=20260915 in 38.9s
 
-=== [refine] p3_hq_ref40 seed=4242 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.4/14 sampler=DPM++ 2M SDE Karras
+=== [vaepreset] p2_hq_vae seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras
      1% Preparing GPU
      1% Prompt analyzed
     82% Face Detailer
@@ -70,26 +52,52 @@
     94% Hand Detailer complete
     95% Upscaling 1.5x
     98% Upscale complete
-    98% Hires refine 0.40
     99% Preparing PNG
    100% Complete
-   done 1248x1824 seed=4242 in 46.3s
+   done 1248x1824 seed=777 in 28.0s
 
-INDEX: [{"name": "p1_hq_ref30", "size": [1248, 1824], "seconds": 157.8}, {"name": "p1_hq_ref40", "size": [1248, 1824], "seconds": 44.0}, {"name": "p2_hq_ref30", "size": [1248, 1824], "seconds": 47.8}, {"name": "p2_hq_ref40", "size": [1248, 1824], "seconds": 49.5}, {"name": "p3_hq_ref30", "size": [1248, 1824], "seconds": 44.6}, {"name": "p3_hq_ref40", "size": [1248, 1824], "seconds": 46.3}]
+=== [vaepreset] p2_hq_preset seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=777 in 27.3s
 
-real	6m31.001s
-user	0m1.434s
-sys	0m0.122s
-  FILE        171396  outputs/realism_bench/02_refine/p3_hq_ref40.jpg
-  FILE       3480995  outputs/realism_bench/02_refine/p3_hq_ref40.png
-total 996
-drwxr-xr-x 2 runner runner   4096 Sep 15 10:46 .
-drwxr-xr-x 4 runner runner   4096 Sep 15 10:40 ..
--rw-r--r-- 1 runner runner   4455 Sep 15 10:46 index.json
--rw-r--r-- 1 runner runner 136760 Sep 15 10:42 p1_hq_ref30.jpg
--rw-r--r-- 1 runner runner 140800 Sep 15 10:43 p1_hq_ref40.jpg
--rw-r--r-- 1 runner runner 187016 Sep 15 10:44 p2_hq_ref30.jpg
--rw-r--r-- 1 runner runner 187131 Sep 15 10:45 p2_hq_ref40.jpg
--rw-r--r-- 1 runner runner 171596 Sep 15 10:46 p3_hq_ref30.jpg
--rw-r--r-- 1 runner runner 171396 Sep 15 10:46 p3_hq_ref40.jpg
+=== [vaepreset] p2_hq_preset_ref30 seed=777 832x1216 steps=34 cfg=3.5 up=1.5 refine=True/0.3/12 sampler=DPM++ 2M SDE Karras
+     1% Preparing GPU
+     1% Prompt analyzed
+    82% Face Detailer
+    88% Face Detailer complete
+    89% Hand Detailer
+    94% Hand Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.30
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=777 in 44.7s
+
+INDEX: [{"name": "p1_hq_vae", "size": [1248, 1824], "seconds": 136.0}, {"name": "p1_hq_preset", "size": [1248, 1824], "seconds": 24.8}, {"name": "p1_hq_preset_ref30", "size": [1248, 1824], "seconds": 38.9}, {"name": "p2_hq_vae", "size": [1248, 1824], "seconds": 28.0}, {"name": "p2_hq_preset", "size": [1248, 1824], "seconds": 27.3}, {"name": "p2_hq_preset_ref30", "size": [1248, 1824], "seconds": 44.7}]
+
+real	5m0.579s
+user	0m1.400s
+sys	0m0.120s
+  FILE        193696  outputs/realism_bench/03_vae_preset/p2_hq_vae.jpg
+  FILE       3704436  outputs/realism_bench/03_vae_preset/p2_hq_vae.png
+total 912
+drwxr-xr-x 2 runner runner   4096 Sep 15 10:54 .
+drwxr-xr-x 5 runner runner   4096 Sep 15 10:49 ..
+-rw-r--r-- 1 runner runner   5235 Sep 15 10:54 index.json
+-rw-r--r-- 1 runner runner 131451 Sep 15 10:51 p1_hq_preset.jpg
+-rw-r--r-- 1 runner runner 128380 Sep 15 10:52 p1_hq_preset_ref30.jpg
+-rw-r--r-- 1 runner runner 141934 Sep 15 10:51 p1_hq_vae.jpg
+-rw-r--r-- 1 runner runner 157135 Sep 15 10:53 p2_hq_preset.jpg
+-rw-r--r-- 1 runner runner 151539 Sep 15 10:54 p2_hq_preset_ref30.jpg
+-rw-r--r-- 1 runner runner 193696 Sep 15 10:52 p2_hq_vae.jpg
 ### exit=0
