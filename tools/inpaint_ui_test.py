@@ -18,7 +18,16 @@ d.rounded_rectangle([int(W*0.25), int(H*0.45), int(W*0.78), int(H*0.98)], radius
 mask.save("/tmp/mask_layer.png")
 comp = big.copy(); comp.paste((255, 255, 255), mask=mask.split()[-1]); comp.save("/tmp/composite_white.jpg", quality=92)
 
-client = Client(url, auth=(user, pw), verbose=False)
+import base64, httpx
+hdr = {"Authorization": "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()}
+for attempt in range(12):  # warm up the web container (basic-auth app, not gradio login)
+    try:
+        r = httpx.get(url, headers=hdr, timeout=60); print("warm-up GET", r.status_code, flush=True)
+        if r.status_code == 200: break
+    except Exception as e:
+        print("warm-up retry", attempt, repr(e)[:80], flush=True)
+    time.sleep(8)
+client = Client(url, headers=hdr, verbose=False, httpx_kwargs={"timeout": 120})
 print("api endpoints:", [k for k in client.view_api(return_format="dict")["named_endpoints"].keys()][:8])
 
 def run(tag, editor):
