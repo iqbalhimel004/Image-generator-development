@@ -1326,6 +1326,178 @@ class Model:
         return result
 
 
+
+    # ========================================================
+    # INPAINTING (only-masked crop-and-stitch)
+    # ========================================================
+
+    @modal.method()
+    def inpaint_one_progress(
+        self,
+        image_png,
+        mask_png,
+        prompt,
+        negative_prompt,
+        sampler,
+        steps,
+        cfg,
+        strength,
+        mask_blur,
+        padding,
+        seed,
+        only_masked=True,
+        hires_refine=False,
+        refine_strength=0.25,
+        refine_steps=12,
+        model_name=DEFAULT_MODEL_NAME,
+        target_side=1024,
+    ):
+        """Re-paint only the white area of `mask_png` inside `image_png`.
+
+        The masked region (+padding) is cropped, scaled so its long side is
+        ~target_side (so small areas get full model resolution), inpainted
+        with the active model's components, scaled back and composited with
+        a feathered mask so the rest of the image stays pixel-identical.
+        """
+
+        import gc
+        import io
+        import torch
+        from PIL import Image, ImageFilter
+        from diffusers import StableDiffusionXLInpaintPipeline
+
+        try:
+            self._ensure_model(model_name)
+            self._set_sampler(sampler)
+            yield ("progress", 2, "Preparing inpaint", None)
+
+            image = Image.open(io.BytesIO(image_png)).convert("RGB")
+            mask = Image.open(io.BytesIO(mask_png)).convert("L")
+            if mask.size != image.size:
+                mask = mask.resize(image.size, Image.Resampling.NEAREST)
+            mask = mask.point(lambda v: 255 if v > 127 else 0)
+            bbox = mask.getbbox()
+            if bbox is None:
+                raise ValueError(
+                    "Mask is empty - paint the area you want to change."
+                )
+
+            W, H = image.size
+            pad = max(0, int(padding))
+            if bool(only_masked):
+                x0, y0, x1, y1 = bbox
+                x0 = max(0, x0 - pad)
+                y0 = max(0, y0 - pad)
+                x1 = min(W, x1 + pad)
+                y1 = min(H, y1 + pad)
+            else:
+                x0, y0, x1, y1 = 0, 0, W, H
+            cw, ch = x1 - x0, y1 - y0
+
+            scale = float(target_side) / float(max(cw, ch))
+            scale = min(max(scale, 0.5), 3.0)
+            ww = max(64, int(round(cw * scale / 8)) * 8)
+            wh = max(64, int(round(ch * scale / 8)) * 8)
+
+            crop_img = image.crop((x0, y0, x1, y1)).resize(
+                (ww, wh), Image.Resampling.LANCZOS
+            )
+            crop_mask = mask.crop((x0, y0, x1, y1)).resize(
+                (ww, wh), Image.Resampling.NEAREST
+            )
+
+            blur = max(0.0, float(mask_blur)) * scale
+            if blur > 0:
+                grow = int(round(blur)) * 2 + 1
+                pipe_mask = crop_mask.filter(ImageFilter.MaxFilter(size=grow))
+                soft_mask = pipe_mask.filter(ImageFilter.GaussianBlur(blur))
+            else:
+                pipe_mask = crop_mask
+                soft_mask = crop_mask
+
+            inpaint = StableDiffusionXLInpaintPipeline(**self.pipe.components)
+            inpaint.scheduler = self.pipe.scheduler
+            inpaint.enable_vae_tiling()
+            inpaint.set_progress_bar_config(disable=True)
+
+            generator = torch.Generator(device="cuda").manual_seed(int(seed))
+            prompt_kwargs = self._prompt_conditioning_kwargs(
+                prompt,
+                negative_prompt,
+                stage="inpaint",
+            )
+            strength_f = min(max(float(strength), 0.05), 1.0)
+
+            yield (
+                "progress",
+                10,
+                f"Inpainting {ww}x{wh} - strength {strength_f:.2f}",
+                None,
+            )
+            with torch.inference_mode():
+                out = inpaint(
+                    **prompt_kwargs,
+                    image=crop_img,
+                    mask_image=pipe_mask,
+                    strength=strength_f,
+                    num_inference_steps=int(steps),
+                    guidance_scale=float(cfg),
+                    width=ww,
+                    height=wh,
+                    generator=generator,
+                ).images[0]
+            yield ("progress", 80, "Inpaint complete", None)
+
+            if bool(hires_refine):
+                yield (
+                    "progress",
+                    83,
+                    f"Refine {float(refine_strength):.2f}",
+                    None,
+                )
+                out = self.hires_refine(
+                    out,
+                    prompt,
+                    negative_prompt,
+                    refine_strength,
+                    refine_steps,
+                    cfg,
+                    seed,
+                )
+
+            yield ("progress", 94, "Compositing", None)
+            out_back = out.resize((cw, ch), Image.Resampling.LANCZOS)
+            soft_back = soft_mask.resize((cw, ch), Image.Resampling.LANCZOS)
+            region = image.crop((x0, y0, x1, y1))
+            merged = Image.composite(out_back, region, soft_back)
+            result = image.copy()
+            result.paste(merged, (x0, y0))
+
+            buffer = io.BytesIO()
+            result.save(buffer, format="PNG", compress_level=1)
+
+            del inpaint, out, out_back, merged
+            gc.collect()
+            torch.cuda.empty_cache()
+
+            print(
+                "JUGGERNAUT_INPAINT "
+                f"model={model_name} crop={cw}x{ch} work={ww}x{wh} "
+                f"strength={strength_f:.2f} blur={mask_blur} pad={pad} "
+                f"steps={int(steps)} cfg={float(cfg):g}",
+                flush=True,
+            )
+            yield (
+                "done",
+                100,
+                "Complete",
+                (buffer.getvalue(), int(seed), result.size[0], result.size[1], ww, wh),
+            )
+        except Exception as exc:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            yield ("error", 0, str(exc), None)
+
     # ========================================================
     # MODEL SELECTION (on-demand load, small VRAM cache)
     # ========================================================
@@ -2421,6 +2593,260 @@ def web():
 
 
     _originals_by_session = {}
+
+
+    # ----------------------------------------------------
+    # INPAINT (shares translator, realism preset, gallery)
+    # ----------------------------------------------------
+
+    INPAINT_REALISM_POS = (
+        "RAW photo, natural skin texture with visible pores, "
+        "realistic lighting, subtle film grain, shot on a full-frame camera, "
+        "sharp focus, no retouching"
+    )
+    INPAINT_REALISM_NEG = (
+        "cgi, 3d render, cartoon, illustration, painting, anime, "
+        "plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, "
+        "doll-like, blurry, lowres, watermark, text"
+    )
+    INPAINT_GEMINI_HINT = (
+        "This prompt describes ONLY the masked region of an existing photo "
+        "that will be repainted (inpainting). Translate and describe the "
+        "new content of that region concretely (subject, colour, material, "
+        "lighting matching a real photo). Do NOT add generic quality tags."
+    )
+
+    def _dedupe_phrases_web(text):
+        seen = set()
+        kept = []
+        for part in (text or "").split(","):
+            phrase = " ".join(part.split())
+            key = phrase.lower().strip(" .")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            kept.append(phrase)
+        return ", ".join(kept)
+
+    def _mask_from_editor(editor_value):
+        """ImageEditor value -> (background RGB, mask L) or raises gr.Error."""
+        from PIL import ImageChops
+
+        if not isinstance(editor_value, dict):
+            raise gr.Error("Inpaint-এ আগে একটা ছবি দিন (upload বা গ্যালারি থেকে পাঠান)।")
+        background = editor_value.get("background")
+        if background is None:
+            raise gr.Error("Inpaint-এ আগে একটা ছবি দিন (upload বা গ্যালারি থেকে পাঠান)।")
+        background = background.convert("RGB")
+        mask = Image.new("L", background.size, 0)
+        for layer in editor_value.get("layers") or []:
+            if layer is None:
+                continue
+            layer = layer.convert("RGBA")
+            if layer.size != background.size:
+                layer = layer.resize(background.size, Image.Resampling.NEAREST)
+            alpha = layer.split()[-1]
+            mask = ImageChops.lighter(mask, alpha)
+        mask = mask.point(lambda v: 255 if v > 32 else 0)
+        if mask.getbbox() is None:
+            raise gr.Error("ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।")
+        return background, mask
+
+    def send_original_to_inpaint(file_value):
+        path = None
+        if isinstance(file_value, str):
+            path = file_value
+        elif isinstance(file_value, dict):
+            path = file_value.get("path") or file_value.get("name")
+        elif file_value is not None:
+            path = getattr(file_value, "name", None) or getattr(file_value, "path", None)
+        if not path:
+            raise gr.Error("আগে উপরের গ্যালারিতে একটা ছবিতে ক্লিক করে নির্বাচন করুন।")
+        img = Image.open(path).convert("RGB")
+        return {"background": img, "layers": [], "composite": img}
+
+    def inpaint_stream(
+        editor_value,
+        inpaint_prompt,
+        inpaint_negative,
+        inpaint_strength,
+        inpaint_blur,
+        inpaint_padding,
+        inpaint_steps,
+        inpaint_cfg,
+        inpaint_seed,
+        inpaint_count,
+        inpaint_refine,
+        inpaint_refine_strength,
+        gpu_choice,
+        sampler,
+        auto_translate,
+        realism_preset,
+        model_choice,
+        request: gr.Request,
+    ):
+        import os as _ip_os
+        import re as _ip_re
+        import time as _ip_time
+
+        started = _ip_time.monotonic()
+        background, mask = _mask_from_editor(editor_value)
+
+        if not (inpaint_prompt or "").strip():
+            raise gr.Error("Inpaint Prompt লিখুন।")
+        if gpu_choice not in GPU_OPTIONS:
+            raise gr.Error("Invalid GPU selection.")
+
+        count = int(inpaint_count or 1)
+        base_seed = int(inpaint_seed if inpaint_seed is not None else -1)
+        if base_seed < 0:
+            base_seed = random.randint(0, 2_000_000_000)
+
+        # ---- translation (same engine as txt2img) ----
+        def _has_bn(text):
+            return any("ঀ" <= ch <= "৿" for ch in (text or ""))
+
+        eff_prompt = (inpaint_prompt or "").strip()
+        eff_negative = (inpaint_negative or "").strip()
+        info = ""
+        if bool(auto_translate) and (_has_bn(eff_prompt) or _has_bn(eff_negative)):
+            yield (
+                gr.skip(),
+                "Translating Bengali prompt...",
+                progress_html(1, count, 0, "Bangla → English"),
+            )
+            eff_prompt, eff_negative, _f, _h = translator.translate_fields.remote(
+                eff_prompt,
+                eff_negative,
+                "",
+                "",
+                style_hint=(INPAINT_GEMINI_HINT if realism_preset else ""),
+            )
+
+        if bool(realism_preset):
+            eff_prompt = eff_prompt.rstrip(" .,;")
+            eff_negative = eff_negative.rstrip(" .,;")
+            if INPAINT_REALISM_POS.split(",")[0] not in eff_prompt:
+                eff_prompt = f"{eff_prompt}, {INPAINT_REALISM_POS}" if eff_prompt else INPAINT_REALISM_POS
+            if "plastic skin" not in eff_negative:
+                eff_negative = f"{eff_negative}, {INPAINT_REALISM_NEG}" if eff_negative else INPAINT_REALISM_NEG
+            eff_prompt = _dedupe_phrases_web(eff_prompt)
+            eff_negative = _dedupe_phrases_web(eff_negative)
+
+        info = (
+            "Inpaint Prompt Used:\n"
+            f"{eff_prompt}"
+            + (f"\n\nInpaint Negative Prompt:\n{eff_negative}" if eff_negative else "")
+        )
+        yield (gr.skip(), info, progress_html(1, count, 0, "Preparing"))
+
+        # ---- encode inputs once ----
+        img_buf = io.BytesIO()
+        background.save(img_buf, format="PNG", compress_level=1)
+        mask_buf = io.BytesIO()
+        mask.save(mask_buf, format="PNG", compress_level=1)
+        image_png = img_buf.getvalue()
+        mask_png = mask_buf.getvalue()
+
+        selected_gpu = GPU_OPTIONS[gpu_choice]
+        SelectedModel = Model.with_options(
+            gpu=selected_gpu,
+            max_containers=1,
+            scaledown_window=300,
+        )
+        worker_sel = SelectedModel()
+
+        session_hash = (
+            getattr(request, "session_hash", None) if request is not None else None
+        ) or "no-session"
+        safe_session = _ip_re.sub(r"[^A-Za-z0-9_.-]+", "_", session_hash)[:96]
+        download_dir = _ip_os.path.join("/tmp/juggernaut-originals", safe_session)
+        _ip_os.makedirs(download_dir, exist_ok=True)
+
+        gallery_items = []
+        download_paths = []
+        seeds = []
+        times = []
+
+        for index in range(count):
+            current_seed = base_seed + index
+            t_img = _ip_time.monotonic()
+            payload = None
+            for event in worker_sel.inpaint_one_progress.remote_gen(
+                image_png,
+                mask_png,
+                eff_prompt,
+                eff_negative,
+                sampler,
+                int(inpaint_steps),
+                float(inpaint_cfg),
+                float(inpaint_strength),
+                float(inpaint_blur),
+                int(inpaint_padding),
+                current_seed,
+                True,
+                bool(inpaint_refine),
+                float(inpaint_refine_strength),
+                12,
+                str(model_choice or DEFAULT_MODEL_NAME),
+            ):
+                kind, percent, stage = event[0], event[1], event[2]
+                if kind == "error":
+                    raise gr.Error(f"Inpaint failed: {stage}")
+                if kind == "done":
+                    payload = event[3]
+                    break
+                yield (
+                    gr.skip(),
+                    info,
+                    progress_html(index + 1, count, percent, stage),
+                )
+
+            png_bytes, used_seed, out_w, out_h = payload[0], payload[1], payload[2], payload[3]
+            times.append(_ip_time.monotonic() - t_img)
+
+            original_name = f"inpaint_seed-{used_seed}_{out_w}x{out_h}.png"
+            original_path = _ip_os.path.join(download_dir, original_name)
+            with open(original_path + ".tmp", "wb") as f:
+                f.write(png_bytes)
+            _ip_os.replace(original_path + ".tmp", original_path)
+            download_paths.append(original_path)
+            _originals_by_session[safe_session] = list(download_paths)
+
+            result_img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+            gallery_media = result_img
+            if max(out_w, out_h) > 1280 or (out_w * out_h) > 1500000:
+                preview = result_img.copy()
+                preview.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+                preview_path = _ip_os.path.join(
+                    download_dir, f"preview_inpaint_seed-{used_seed}_{out_w}x{out_h}.webp"
+                )
+                preview.save(preview_path, format="WEBP", quality=82, method=4)
+                gallery_media = preview_path
+
+            seeds.append(str(used_seed))
+            gallery_items.append(
+                (
+                    gallery_media,
+                    f"Inpaint | Seed: {used_seed} | {model_choice} | {out_w}x{out_h} | {times[-1]:.1f}s",
+                )
+            )
+            yield (
+                gallery_items,
+                info,
+                progress_html(index + 1, count, 100, "Complete"),
+            )
+
+        total = _ip_time.monotonic() - started
+        info += (
+            "\n\n"
+            f"Inpaint | Model: {model_choice} | GPU: {gpu_choice} | Seeds: {', '.join(seeds)} | "
+            f"Strength: {float(inpaint_strength):.2f} | Blur: {int(inpaint_blur)} | Padding: {int(inpaint_padding)} | "
+            f"Steps: {int(inpaint_steps)} | CFG: {float(inpaint_cfg):g}"
+            + (f" | Refine: {float(inpaint_refine_strength):.2f}" if inpaint_refine else "")
+            + f"\nImage Times: {', '.join(f'{t:.1f}s' for t in times)} | Total elapsed: {total:.1f}s"
+        )
+        yield (gallery_items, info, progress_html(count, count, 100, "Complete"))
 
     def generate_stream(
         prompt,
@@ -3630,6 +4056,12 @@ def web():
             max-height: 28em !important;
             overflow-y: auto !important;
         }
+        #inpaint_prompt_box textarea,
+        #inpaint_negative_box textarea {
+            min-height: 62px !important;
+            max-height: 16em !important;
+            overflow-y: auto !important;
+        }
 
         #generate_button {
             min-height: 46px !important;
@@ -4296,6 +4728,142 @@ def web():
                     elem_id="generation_info_box"
                 )
 
+
+
+        # ====================================================
+        # INPAINT SECTION (full width, below the workspace)
+        # ====================================================
+        with gr.Accordion(
+            "🖌️ Inpaint — ছবির অংশ এডিট (ব্রাশে মার্ক করুন)",
+            open=False,
+            elem_id="inpaint_section",
+        ):
+            gr.Markdown(
+                "ছবি আপলোড করুন **বা** উপরের গ্যালারিতে একটা ছবি নির্বাচন করে "
+                "নিচের বাটনে পাঠান → ব্রাশ (সাদা) দিয়ে যে অংশ বদলাতে চান সেটা আঁকুন → "
+                "প্রম্পটে লিখুন ওখানে কী চান → **Inpaint**। শুধু আঁকা অংশ বদলাবে, "
+                "বাকি ছবি অক্ষত। ফল উপরের *Generated Images*-এ আসবে (download/zoom আগের মতো)। "
+                "Model, GPU, Sampler, Auto Translate, Realism Preset — উপরের মূল সেটিংস থেকে নেওয়া হয়।"
+            )
+            with gr.Row():
+                with gr.Column(scale=6):
+                    inpaint_editor = gr.ImageEditor(
+                        label="Image + mask (draw with the brush)",
+                        type="pil",
+                        sources=["upload", "clipboard"],
+                        brush=gr.Brush(
+                            colors=["#ffffff"],
+                            default_color="#ffffff",
+                            color_mode="fixed",
+                            default_size=40,
+                        ),
+                        eraser=gr.Eraser(default_size=40),
+                        layers=True,
+                        transforms=[],
+                        height=640,
+                        elem_id="inpaint_editor",
+                    )
+                    send_to_inpaint = gr.Button(
+                        "⬆ Send selected gallery image to Inpaint",
+                        size="sm",
+                    )
+                with gr.Column(scale=4):
+                    inpaint_prompt = gr.Textbox(
+                        label="Inpaint Prompt (বাংলা / English)",
+                        lines=3,
+                        placeholder="আঁকা অংশে কী চান, সেটা লিখুন...",
+                        elem_id="inpaint_prompt_box",
+                    )
+                    inpaint_negative = gr.Textbox(
+                        label="Inpaint Negative Prompt",
+                        lines=2,
+                        elem_id="inpaint_negative_box",
+                    )
+                    inpaint_strength = gr.Slider(
+                        minimum=0.2,
+                        maximum=1.0,
+                        step=0.05,
+                        value=0.75,
+                        label="Strength",
+                        info="0.35–0.5 = রং/টেক্সচার বদল (গঠন থাকে) · 0.75–1.0 = নতুন বস্তু/অংশ",
+                    )
+                    with gr.Row():
+                        inpaint_blur = gr.Slider(
+                            minimum=0, maximum=48, step=1, value=12,
+                            label="Mask Blur (px)",
+                        )
+                        inpaint_padding = gr.Slider(
+                            minimum=0, maximum=256, step=8, value=64,
+                            label="Context Padding (px)",
+                        )
+                    with gr.Row():
+                        inpaint_steps = gr.Number(
+                            value=34, precision=0, minimum=8, maximum=60,
+                            label="Steps",
+                        )
+                        inpaint_cfg = gr.Number(
+                            value=4.0, precision=1, minimum=1.0, maximum=15.0,
+                            label="CFG",
+                        )
+                    with gr.Row():
+                        inpaint_seed = gr.Number(
+                            value=-1, precision=0, label="Seed (-1 = Random)",
+                        )
+                        inpaint_count = gr.Slider(
+                            minimum=1, maximum=4, step=1, value=1,
+                            label="Variations",
+                        )
+                    with gr.Row():
+                        inpaint_refine = gr.Checkbox(
+                            value=False,
+                            label="Hires Refine (inpaint অংশে)",
+                        )
+                        inpaint_refine_strength = gr.Slider(
+                            minimum=0.1, maximum=0.6, step=0.05, value=0.25,
+                            label="Refine Strength",
+                        )
+                    inpaint_button = gr.Button(
+                        "🖌️ Inpaint",
+                        variant="primary",
+                        elem_id="inpaint_button",
+                    )
+
+        send_to_inpaint.click(
+            fn=send_original_to_inpaint,
+            inputs=original_file,
+            outputs=inpaint_editor,
+            queue=False,
+        )
+
+        inpaint_button.click(
+            fn=inpaint_stream,
+            inputs=[
+                inpaint_editor,
+                inpaint_prompt,
+                inpaint_negative,
+                inpaint_strength,
+                inpaint_blur,
+                inpaint_padding,
+                inpaint_steps,
+                inpaint_cfg,
+                inpaint_seed,
+                inpaint_count,
+                inpaint_refine,
+                inpaint_refine_strength,
+                gpu_choice,
+                sampler,
+                auto_translate,
+                realism_preset,
+                model_choice,
+            ],
+            outputs=[
+                gallery,
+                generation_info,
+                progress_display,
+            ],
+            concurrency_limit=1,
+            show_progress="minimal",
+        )
 
         def selected_original_download_both(
             request: gr.Request,
