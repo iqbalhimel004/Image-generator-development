@@ -3529,11 +3529,214 @@ def web():
         }
     }
 
+    /* ---- (1) Gradio fullscreen preview: fill the viewport (desktop) ---- */
+    @media (min-width: 900px) {
+        #generated_gallery.fullscreen,
+        #generated_gallery.fullscreen > div,
+        #generated_gallery.fullscreen .gallery-container,
+        #generated_gallery.fullscreen .preview {
+            height: 100vh !important;
+            max-height: 100vh !important;
+        }
+        #generated_gallery.fullscreen .preview .media-button,
+        #generated_gallery.fullscreen .preview .media-button img {
+            height: calc(100vh - 120px) !important;
+            max-height: calc(100vh - 120px) !important;
+            width: 100% !important;
+            object-fit: contain !important;
+        }
+        #generated_gallery .thumbnail-item,
+        #generated_gallery .preview .media-button img {
+            cursor: zoom-in;
+        }
+    }
+    @media (max-width: 899px) {
+        #lightbox_open_btn { display: none !important; }
+    }
+    /* ---- (2) custom lightbox ---- */
+    #jug-lightbox {
+        position: fixed; inset: 0; z-index: 100000;
+        background: rgba(6, 6, 8, 0.97);
+        display: none; flex-direction: column;
+        color: #eee; font-family: system-ui, sans-serif;
+        user-select: none;
+    }
+    #jug-lightbox.open { display: flex; }
+    #jug-lightbox .jl-bar {
+        display: flex; align-items: center; gap: 10px;
+        padding: 10px 14px; height: 52px; flex: 0 0 52px;
+        background: rgba(0,0,0,0.55);
+    }
+    #jug-lightbox .jl-bar .jl-title { flex: 1; font-size: 13px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #jug-lightbox .jl-bar button {
+        background: rgba(255,255,255,0.10); color: #fff; border: 1px solid rgba(255,255,255,0.18);
+        border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer;
+    }
+    #jug-lightbox .jl-bar button:hover { background: rgba(255,255,255,0.22); }
+    #jug-lightbox .jl-bar button.jl-primary { background: #f97316; border-color: #f97316; font-weight: 600; }
+    #jug-lightbox .jl-stage { position: relative; flex: 1; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: grab; }
+    #jug-lightbox .jl-stage.dragging { cursor: grabbing; }
+    #jug-lightbox .jl-stage img {
+        max-width: 100%; max-height: 100%; object-fit: contain;
+        transform-origin: center center; will-change: transform;
+        transition: transform 60ms linear;
+        -webkit-user-drag: none;
+    }
+    #jug-lightbox .jl-nav {
+        position: absolute; top: 50%; transform: translateY(-50%);
+        background: rgba(0,0,0,0.45); color: #fff; border: 0; border-radius: 50%;
+        width: 46px; height: 46px; font-size: 26px; cursor: pointer; opacity: .8;
+    }
+    #jug-lightbox .jl-nav:hover { opacity: 1; background: rgba(0,0,0,0.7); }
+    #jug-lightbox .jl-prev { left: 16px; } #jug-lightbox .jl-next { right: 16px; }
+    #jug-lightbox .jl-foot { flex: 0 0 30px; font-size: 12px; opacity: .7; text-align: center; padding: 6px; }
     """
+
+    LIGHTBOX_HEAD = r"""
+<script>
+(function () {
+  if (window.__jugLightbox) return;
+  var desktop = function () { return window.matchMedia('(min-width: 900px)').matches; };
+  var box = null, img = null, title = null, foot = null, zoomBtn = null;
+  var idx = 0, scale = 1, tx = 0, ty = 0, drag = null, origToken = 0, justDragged = false;
+
+  function q(sel, root) { return (root || document).querySelector(sel); }
+  function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function thumbs() {
+    var g = q('#generated_gallery'); if (!g) return [];
+    var t = qa('.thumbnail-item', g).filter(function (el) { return el.querySelector('img'); });
+    return t;
+  }
+  function currentIndex() {
+    var t = thumbs(); var i = t.findIndex(function (el) { return el.classList.contains('selected'); });
+    return i < 0 ? 0 : i;
+  }
+  function downloadAnchor() {
+    var root = q('#download_original_btn'); if (!root) return null;
+    if (root.tagName === 'A' && root.href) return root;
+    return q('a[href]', root);
+  }
+  function build() {
+    if (box) return;
+    box = document.createElement('div'); box.id = 'jug-lightbox';
+    box.innerHTML =
+      '<div class="jl-bar">' +
+        '<span class="jl-title"></span>' +
+        '<button class="jl-zoom" title="Zoom (wheel / click image)">Fit</button>' +
+        '<button class="jl-primary jl-download" title="Download original PNG">&#x2B73; Download Original PNG</button>' +
+        '<button class="jl-min" title="Minimize (Esc)">&#x2013; Minimize</button>' +
+        '<button class="jl-close" title="Close (Esc)">&#x2715; Close</button>' +
+      '</div>' +
+      '<div class="jl-stage"><button class="jl-nav jl-prev">&#8249;</button><img alt=""><button class="jl-nav jl-next">&#8250;</button></div>' +
+      '<div class="jl-foot">Wheel / click = zoom &nbsp;•&nbsp; drag = pan &nbsp;•&nbsp; &larr; &rarr; = prev/next &nbsp;•&nbsp; Esc = close</div>';
+    document.body.appendChild(box);
+    img = q('img', box); title = q('.jl-title', box); foot = q('.jl-foot', box); zoomBtn = q('.jl-zoom', box);
+    var stage = q('.jl-stage', box);
+    q('.jl-close', box).onclick = close; q('.jl-min', box).onclick = close;
+    q('.jl-prev', box).onclick = function (e) { e.stopPropagation(); step(-1); };
+    q('.jl-next', box).onclick = function (e) { e.stopPropagation(); step(1); };
+    q('.jl-download', box).onclick = function (e) { e.stopPropagation(); downloadOriginal(); };
+    zoomBtn.onclick = function () { setScale(scale > 1.01 ? 1 : 2); };
+    img.addEventListener('click', function (e) { if (justDragged) return; setScale(scale < 1.5 ? 2 : (scale < 3.5 ? 4 : 1), e); });
+    stage.addEventListener('wheel', function (e) { e.preventDefault(); setScale(Math.min(8, Math.max(1, scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15))), e); }, { passive: false });
+    stage.addEventListener('mousedown', function (e) { if (e.target !== img) return; drag = { x: e.clientX, y: e.clientY, tx: tx, ty: ty, moved: false }; stage.classList.add('dragging'); e.preventDefault(); });
+    window.addEventListener('mousemove', function (e) { if (!drag) return; var dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; tx = drag.tx + dx; ty = drag.ty + dy; apply(); });
+    window.addEventListener('mouseup', function () { if (drag) { justDragged = drag.moved; drag = null; stage.classList.remove('dragging'); setTimeout(function () { justDragged = false; }, 50); } });
+    stage.addEventListener('click', function (e) { if (e.target === stage) close(); });
+    document.addEventListener('keydown', function (e) {
+      if (!box.classList.contains('open')) return;
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowRight') step(1);
+      else if (e.key === '+' || e.key === '=') setScale(Math.min(8, scale * 1.25));
+      else if (e.key === '-') setScale(Math.max(1, scale / 1.25));
+      else if (e.key === '0') setScale(1);
+    });
+  }
+  function apply() {
+    if (scale <= 1.001) { tx = 0; ty = 0; }
+    img.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+    zoomBtn.textContent = scale <= 1.001 ? 'Fit' : Math.round(scale * 100) + '%';
+  }
+  function setScale(s, e) {
+    if (e && img && s > scale) {
+      var r = img.getBoundingClientRect();
+      var cx = e.clientX - (r.left + r.width / 2), cy = e.clientY - (r.top + r.height / 2);
+      var k = s / scale; tx = tx - cx * (k - 1); ty = ty - cy * (k - 1);
+    }
+    scale = s; apply();
+  }
+  function selectThumb(i) {
+    var t = thumbs(); if (!t[i]) return false;
+    if (!t[i].classList.contains('selected')) { t[i].click(); }
+    return true;
+  }
+  function show(i) {
+    var t = thumbs(); if (!t.length) return;
+    idx = (i + t.length) % t.length;
+    var th = t[idx].querySelector('img');
+    var cap = t[idx].getAttribute('aria-label') || (t[idx].querySelector('.caption-label') || {}).textContent || '';
+    scale = 1; tx = 0; ty = 0;
+    img.src = th.src; apply();
+    title.textContent = (idx + 1) + ' / ' + t.length + (cap ? ' — ' + cap : '');
+    foot.textContent = 'Loading original PNG…';
+    selectThumb(idx);
+    var token = ++origToken;
+    var before = (downloadAnchor() || {}).href || '';
+    var tries = 0;
+    (function poll() {
+      if (token !== origToken) return;
+      var a = downloadAnchor();
+      var ok = a && a.href && (a.href !== before || tries > 6);
+      if (ok) {
+        var probe = new Image();
+        probe.onload = function () {
+          if (token !== origToken) return;
+          img.src = a.href;
+          foot.textContent = 'Original ' + probe.naturalWidth + '×' + probe.naturalHeight + ' px  •  wheel/click = zoom • drag = pan • ← → = prev/next • Esc = close';
+        };
+        probe.onerror = function () { foot.textContent = 'Showing preview (original will download via the button)'; };
+        probe.src = a.href;
+      } else if (tries++ < 20) { setTimeout(poll, 250); }
+      else { foot.textContent = 'Showing preview — use the Download button for the original PNG'; }
+    })();
+  }
+  function step(d) { show(idx + d); }
+  function open(i) {
+    if (!desktop()) return;
+    build();
+    if (typeof i !== 'number') i = currentIndex();
+    box.classList.add('open'); document.body.style.overflow = 'hidden';
+    show(i);
+  }
+  function close() { if (!box) return; box.classList.remove('open'); document.body.style.overflow = ''; }
+  function downloadOriginal() {
+    selectThumb(idx);
+    var tries = 0;
+    (function poll() {
+      var a = downloadAnchor();
+      if (a && a.href) { a.click(); return; }
+      var root = q('#download_original_btn'); var b = root && (root.querySelector('button') || root);
+      if (tries++ < 12) setTimeout(poll, 250); else if (b) b.click();
+    })();
+  }
+  document.addEventListener('dblclick', function (e) {
+    if (!desktop()) return;
+    var g = e.target.closest && e.target.closest('#generated_gallery'); if (!g) return;
+    var th = e.target.closest('.thumbnail-item');
+    var i = th ? thumbs().indexOf(th) : currentIndex();
+    e.preventDefault(); e.stopPropagation();
+    open(i < 0 ? 0 : i);
+  }, true);
+  window.__jugLightbox = { open: open, close: close };
+})();
+</script>
+"""
 
     with gr.Blocks(
         title="Juggernaut XIII Ragnarok",
         css=GALLERY_CSS,
+        head=LIGHTBOX_HEAD,
         delete_cache=(
             600,
             7200,
@@ -3929,6 +4132,14 @@ def web():
                 download_original = gr.DownloadButton(
                     label="Download Selected Original PNG",
                     value=None,
+                    elem_id="download_original_btn",
+                )
+
+                # Desktop-only: opens the custom lightbox (zoom + original download).
+                lightbox_open = gr.Button(
+                    "🔍 Fullscreen View (zoom · download original)",
+                    elem_id="lightbox_open_btn",
+                    size="sm",
                 )
 
                 generation_info = gr.Textbox(
@@ -3941,6 +4152,13 @@ def web():
             inputs=None,
             outputs=download_original,
             queue=False,
+        )
+
+        lightbox_open.click(
+            fn=None,
+            inputs=None,
+            outputs=None,
+            js="() => { if (window.__jugLightbox) { window.__jugLightbox.open(); } }",
         )
 
         generate_button.click(

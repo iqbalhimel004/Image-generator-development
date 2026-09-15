@@ -1,15 +1,15 @@
-# JOB 23: [B] measure cold start twice on the SAME deployed version (no deploy). Read-only + 2 tiny test images. A untouched.
+# JOB 24: [B] golden backup -> deploy (desktop fullscreen CSS fix + lightbox) -> stop stale containers. A untouched.
 set -u
 export MODAL_PROFILE=account-b
-pip install -q pillow
-stopall(){ for cid in $(modal container list --json 2>/dev/null | python3 -c "import json,sys; [print(c.get('Container ID') or c.get('container_id')) for c in json.load(sys.stdin) if 'juggernaut' in json.dumps(c)]"); do modal container stop --yes "$cid" >/dev/null 2>&1; echo "stopped $cid"; done; }
-echo "=== previous startup timings / snapshot messages in logs ==="
-timeout 40 modal app logs juggernaut-ragnarok-web 2>&1 | grep -iE "STARTUP_TIMING|snapshot|restor" | tail -30 || true
-echo "=== cold start #1 (first run after deploy) ==="; stopall; sleep 20
-mkdir -p /tmp/c1 /tmp/c2
-python3 tools/bench.py cold1 tools/cases_cold.json /tmp/c1 2>&1 | grep -E "Preparing GPU|done|INDEX"
-echo "=== cold start #2 (same version, container stopped in between) ==="; stopall; sleep 20
-python3 tools/bench.py cold2 tools/cases_cold.json /tmp/c2 2>&1 | grep -E "Preparing GPU|done|INDEX"
-echo "=== startup timing lines after the two runs ==="
-timeout 40 modal app logs juggernaut-ragnarok-web 2>&1 | grep -iE "STARTUP_TIMING|snapshot|restor|translator ready" | tail -40 || true
-stopall
+STAMP=$(date -u +%Y-%m-%d_%H-%M-%S)
+mkdir -p /tmp/golden/stable-$STAMP
+python3 tools/volsync.py download juggernaut-models /juggernaut_app.py /tmp/golden/stable-$STAMP | tail -1
+echo "Golden $STAMP — before desktop gallery lightbox + fullscreen CSS fix. Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
+python3 tools/volsync.py upload juggernaut-backups /tmp/golden/stable-$STAMP /golden/stable-$STAMP | tail -2
+python3 -m py_compile app/juggernaut_app.py && echo "syntax OK"
+modal deploy app/juggernaut_app.py 2>&1 | tail -4
+modal volume put juggernaut-models app/juggernaut_app.py /juggernaut_app.py --force 2>&1 | tail -1
+for cid in $(modal container list --json 2>/dev/null | python3 -c "import json,sys; [print(c.get('Container ID') or c.get('container_id')) for c in json.load(sys.stdin) if 'juggernaut' in json.dumps(c)]"); do
+  echo "stopping $cid"; modal container stop --yes "$cid" 2>&1 | tail -1
+done
+echo done
