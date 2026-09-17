@@ -4,7 +4,7 @@ import modal
 APP_NAME = "juggernaut-ragnarok-web"
 
 UI_USER = "iqbal"
-UI_PASSWORD = "Iqbal-RAG-9fK2mQ7vL4"
+UI_PASSWORD = "414144635h"
 
 app = modal.App(APP_NAME)
 model_volume = modal.Volume.from_name("juggernaut-models")
