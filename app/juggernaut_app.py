@@ -2633,10 +2633,10 @@ def web():
         from PIL import ImageChops
 
         if not isinstance(editor_value, dict):
-            raise gr.Error("Inpaint-এ আগে একটা ছবি দিন (upload বা গ্যালারি থেকে পাঠান)।")
+            raise gr.Error("Add an image to Inpaint first (upload one, or send a gallery image).")
         background = editor_value.get("background")
         if background is None:
-            raise gr.Error("Inpaint-এ আগে একটা ছবি দিন (upload বা গ্যালারি থেকে পাঠান)।")
+            raise gr.Error("Add an image to Inpaint first (upload one, or send a gallery image).")
         background = background.convert("RGB")
         mask = Image.new("L", background.size, 0)
         layer_count = 0
@@ -2671,7 +2671,7 @@ def web():
                 flush=True,
             )
         if mask.getbbox() is None:
-            raise gr.Error("ব্রাশ দিয়ে ছবির যে অংশ বদলাতে চান সেটা আগে আঁকুন।")
+            raise gr.Error("Paint the area you want to change with the brush first.")
         return background, mask
 
     INPAINT_EDITOR_MAX_SIDE = 1536
@@ -2707,7 +2707,7 @@ def web():
         elif file_value is not None:
             path = getattr(file_value, "name", None) or getattr(file_value, "path", None)
         if not path:
-            raise gr.Error("আগে উপরের গ্যালারিতে একটা ছবিতে ক্লিক করে নির্বাচন করুন।")
+            raise gr.Error("Select an image in the gallery above first.")
         img = _shrink_for_editor(Image.open(path))
         return {"background": img, "layers": [], "composite": img}
 
@@ -2744,7 +2744,7 @@ def web():
         background, mask = _mask_from_editor(editor_value)
 
         if not (inpaint_prompt or "").strip():
-            raise gr.Error("Inpaint Prompt লিখুন।")
+            raise gr.Error("Please enter an Inpaint Prompt.")
         if gpu_choice not in GPU_OPTIONS:
             raise gr.Error("Invalid GPU selection.")
 
@@ -2763,7 +2763,7 @@ def web():
         if bool(auto_translate) and (_has_bn(eff_prompt) or _has_bn(eff_negative)):
             yield _out(
                 gr.skip(),
-                "Translating Bengali prompt...",
+                "Translating Bangla prompt...",
                 progress_html(1, count, 0, "Bangla → English"),
             )
             eff_prompt, eff_negative, _f, _h = translator.translate_fields.remote(
@@ -2966,7 +2966,7 @@ def web():
             return str(stage or "Other").strip() or "Other"
 
         if not prompt or not prompt.strip():
-            raise gr.Error("Prompt লিখুন।")
+            raise gr.Error("Please enter a prompt.")
 
         width = int(round(float(width)))
         height = int(round(float(height)))
@@ -2989,33 +2989,33 @@ def web():
             or height > 1536
         ):
             raise gr.Error(
-                "Width এবং Height 256–1536 দিন।"
+                "Width and Height must be between 256 and 1536."
             )
 
         if width * height > 1800000:
             raise gr.Error(
-                "Base resolution 1.8 megapixels-এর "
-                "মধ্যে রাখুন।"
+                "Keep the base resolution within "
+                "1.8 megapixels."
             )
 
         if not 1 <= main_steps <= 100:
             raise gr.Error(
-                "Main Steps 1–100 দিন।"
+                "Main Steps must be between 1 and 100."
             )
 
         if not 1 <= detail_steps <= 50:
             raise gr.Error(
-                "Detailer Steps 1–50 দিন।"
+                "Detailer Steps must be between 1 and 50."
             )
 
         if not 1.0 <= cfg <= 15.0:
             raise gr.Error(
-                "CFG 1.0–15.0 দিন।"
+                "CFG must be between 1.0 and 15.0."
             )
 
         if not 1.0 <= upscale_factor <= 4.0:
             raise gr.Error(
-                "Upscale 1.0x–4.0x দিন।"
+                "Upscale must be between 1.0x and 4.0x."
             )
 
         count = int(image_count)
@@ -3150,7 +3150,7 @@ def web():
 
             yield (
                 gr.skip(),
-                "Translating Bengali prompt...",
+                "Translating Bangla prompt...",
                 progress_html(
                     1,
                     count,
@@ -4425,7 +4425,7 @@ def web():
 """
 
     with gr.Blocks(
-        title="Juggernaut XIII Ragnarok",
+        title="Juggernaut Studio",
         css=GALLERY_CSS,
         head=LIGHTBOX_HEAD,
         delete_cache=(
@@ -4435,9 +4435,10 @@ def web():
     ) as demo:
 
         gr.Markdown(
-            "# Juggernaut XIII Ragnarok\n"
-            "### Modal L4 • Custom Resolution • "
-            "Custom Upscale • Progressive PNG"
+            "# Juggernaut Studio\n"
+            "### Photorealistic SDXL image generation • "
+            "Juggernaut Ragnarok · RealVisXL · CyberRealistic • "
+            "Bangla/English prompts • Hires Refine • Inpainting"
         )
 
         with gr.Row(elem_id="desktop_workspace"):
@@ -4469,8 +4470,8 @@ def web():
                     value=DEFAULT_MODEL_NAME,
                     label="Model",
                     info=(
-                        "SDXL checkpoint. প্রথমবার বদলালে ~১০–২০ সেকেন্ড লোড হয়; "
-                        "একই মডেলে পরের ছবিগুলো সাথে সাথে।"
+                        "SDXL checkpoint. Switching takes ~10–20 s the first time; "
+                        "later images with the same model start instantly."
                     ),
                     interactive=True,
                 )
@@ -4493,9 +4494,9 @@ def web():
                     value=True,
                     label="Auto Translate Bangla → English",
                     info=(
-                        "Bangla থাকলে Gemini দিয়ে English-এ translate করে "
-                        "photorealistic prompt-এ উন্নত করবে; "
-                        "English prompt অপরিবর্তিত থাকবে."
+                        "Bangla prompts are translated to English with Gemini and "
+                        "expanded into a photorealistic prompt; "
+                        "English prompts are left unchanged."
                     ),
                 )
 
@@ -4503,8 +4504,8 @@ def web():
                     value=False,
                     label="Realism Preset",
                     info=(
-                        "প্রম্পটে RAW-photo/skin-texture শব্দ ও "
-                        "negative-এ cgi/plastic/airbrushed যোগ করে"
+                        "Adds RAW-photo / natural-skin terms to the prompt and "
+                        "cgi / plastic / airbrushed to the negative prompt"
                     ),
                 )
 
@@ -4591,15 +4592,14 @@ def web():
                                     value=False,
                                     visible=False,
                                     label="VAE fp16-fix",
-                                    info="রং/কনট্রাস্ট ও ছোট আর্টিফ্যাক্ট উন্নতির চেষ্টা",
+                                    info="Alternative VAE for colour/contrast and minor artifacts",
                                 )
                                 hires_refine = gr.Checkbox(
                                     value=False,
                                     label="Hires Refine",
                                     info=(
-                                        "Upscale-এর পরে মডেল দিয়ে "
-                                        "ত্বক/চুল/কাপড়ের টেক্সচার "
-                                        "নতুন করে আঁকে (ধীর, বেশি রিয়েল)"
+                                        "After upscaling, re-renders skin, hair and fabric "
+                                        "texture with the model (slower, more realistic)"
                                     ),
                                 )
                                 refine_strength = gr.Slider(
@@ -4608,7 +4608,7 @@ def web():
                                     step=0.05,
                                     value=0.30,
                                     label="Refine Strength",
-                                    info="0.25–0.35 নিরাপদ; বেশি হলে ছবি বদলে যায়",
+                                    info="0.25–0.35 is safe; higher values start changing the image",
                                 )
                                 refine_steps = gr.Slider(
                                     minimum=6,
@@ -4809,11 +4809,11 @@ def web():
 
                     with gr.Tab("🖌️ Inpaint", id="tab_inpaint"):
                         gr.Markdown(
-                            "ছবি আপলোড করুন **বা** উপরের গ্যালারিতে একটা ছবি নির্বাচন করে "
-                            "নিচের বাটনে পাঠান → ব্রাশ (সাদা) দিয়ে যে অংশ বদলাতে চান সেটা আঁকুন → "
-                            "প্রম্পটে লিখুন ওখানে কী চান → **Inpaint**। শুধু আঁকা অংশ বদলাবে, "
-                            "বাকি ছবি অক্ষত। ফল উপরের *Generated Images*-এ আসবে (download/zoom আগের মতো)। "
-                            "Model, GPU, Sampler, Auto Translate, Realism Preset — উপরের মূল সেটিংস থেকে নেওয়া হয়।"
+                            "Upload an image **or** select one in the gallery and send it here → "
+                            "paint the area to change with the brush → describe what should appear there → **Inpaint**. "
+                            "Only the painted area is regenerated; the rest of the image stays pixel-identical. "
+                            "Results appear in *Generated Images* (same download / zoom viewer). "
+                            "Model, GPU, Sampler, Auto Translate and Realism Preset come from the settings above."
                         )
                         inpaint_editor = gr.ImageEditor(
                             label="Image + mask (draw with the brush)",
@@ -4836,9 +4836,9 @@ def web():
                             size="sm",
                         )
                         inpaint_prompt = gr.Textbox(
-                            label="Inpaint Prompt (বাংলা / English)",
+                            label="Inpaint Prompt (Bangla / English)",
                             lines=3,
-                            placeholder="আঁকা অংশে কী চান, সেটা লিখুন...",
+                            placeholder="Describe what should appear in the painted area...",
                             elem_id="inpaint_prompt_box",
                         )
                         inpaint_negative = gr.Textbox(
@@ -4852,7 +4852,7 @@ def web():
                             step=0.05,
                             value=0.75,
                             label="Strength",
-                            info="0.35–0.5 = রং/টেক্সচার বদল (গঠন থাকে) · 0.75–1.0 = নতুন বস্তু/অংশ",
+                            info="0.35–0.5 = change colour/texture (keeps shape) · 0.75–1.0 = new object/content",
                         )
                         with gr.Row():
                             inpaint_blur = gr.Slider(
@@ -4883,7 +4883,7 @@ def web():
                         with gr.Row():
                             inpaint_refine = gr.Checkbox(
                                 value=False,
-                                label="Hires Refine (inpaint অংশে)",
+                                label="Hires Refine (painted area only)",
                             )
                             inpaint_refine_strength = gr.Slider(
                                 minimum=0.1, maximum=0.6, step=0.05, value=0.25,
@@ -4923,8 +4923,8 @@ def web():
                 )
 
                 gr.Markdown(
-                    "Select an image above, then use the button "
-                    "below to download its original PNG."
+                    "Click an image to open the viewer (zoom, download original). "
+                    "Or select one and use the button below to download its original PNG."
                 )
 
                 download_original = gr.DownloadButton(
@@ -5125,7 +5125,7 @@ def web():
                 status_code=401,
                 headers={
                     "WWW-Authenticate":
-                    'Basic realm="Juggernaut Ragnarok"'
+                    'Basic realm="Juggernaut Studio"'
                 },
             )
 
