@@ -1,0 +1,79 @@
+### run 35238392525 · Thu Sep 17 15:09:53 UTC 2026 · # JOB 37: read-only — modal billing for both workspaces (no changes anywhere).
+########## account-b ##########
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+
+  View workspace billing information.
+
+Commands:
+  report   Generate a billing report for the workspace.
+  summary  Generate a billing summary for the workspace.
+  rates    Return current pricing rates.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+
+  View workspace billing information.
+
+Commands:
+  report   Generate a billing report for the workspace.
+  summary  Generate a billing summary for the workspace.
+  rates    Return current pricing rates.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'balance'.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'usage'.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'credits'.
+                             
+  Metered Cost:        6.01  
+    Deployed Apps:     5.89  
+    Volumes:           0.12  
+    Ephemeral Apps:    0.01  
+  Credits:            -5.89  
+  Free Storage:       -0.12  
+  Billed Cost:        $0.00  
+                             
+########## account-a ##########
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+
+  View workspace billing information.
+
+Commands:
+  report   Generate a billing report for the workspace.
+  summary  Generate a billing summary for the workspace.
+  rates    Return current pricing rates.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+
+  View workspace billing information.
+
+Commands:
+  report   Generate a billing report for the workspace.
+  summary  Generate a billing summary for the workspace.
+  rates    Return current pricing rates.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'balance'.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'usage'.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'credits'.
+                              
+  Metered Cost:        29.74  
+    Deployed Apps:     27.37  
+    Notebooks:          2.20  
+    Volumes:            0.16  
+    Ephemeral Apps:     0.00  
+  Credits:            -29.58  
+  Free Storage:        -0.16  
+  Billed Cost:         $0.00  
+                              
+### exit=0

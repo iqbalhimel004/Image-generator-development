@@ -1,16 +1,79 @@
-### run 35237960029 · Thu Sep 17 15:05:54 UTC 2026 · # JOB 36: [B] golden backup -> deploy (web portal password change) -> stop web container so new password applies. A untouched.
-downloaded 1 files from juggernaut-models:/juggernaut_app.py
-  FILE           118  golden/stable-2026-09-17_15-05-54/RESTORE_POINT.txt
-  FILE        159270  golden/stable-2026-09-17_15-05-54/juggernaut_app.py
-syntax OK
-✓ App deployed in 2.882s! 🎉
+### run 35238392525 · Thu Sep 17 15:09:53 UTC 2026 · # JOB 37: read-only — modal billing for both workspaces (no changes anywhere).
+########## account-b ##########
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
 
-View Deployment: 
-https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
-✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
-=== workspace / billing info available via CLI? ===
-account-b
-Usage: modal [OPTIONS] COMMAND [ARGS]...
-  billing    View workspace billing information.
-done
+  View workspace billing information.
+
+Commands:
+  report   Generate a billing report for the workspace.
+  summary  Generate a billing summary for the workspace.
+  rates    Return current pricing rates.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+
+  View workspace billing information.
+
+Commands:
+  report   Generate a billing report for the workspace.
+  summary  Generate a billing summary for the workspace.
+  rates    Return current pricing rates.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'balance'.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'usage'.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'credits'.
+                             
+  Metered Cost:        6.01  
+    Deployed Apps:     5.89  
+    Volumes:           0.12  
+    Ephemeral Apps:    0.01  
+  Credits:            -5.89  
+  Free Storage:       -0.12  
+  Billed Cost:        $0.00  
+                             
+########## account-a ##########
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+
+  View workspace billing information.
+
+Commands:
+  report   Generate a billing report for the workspace.
+  summary  Generate a billing summary for the workspace.
+  rates    Return current pricing rates.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+
+  View workspace billing information.
+
+Commands:
+  report   Generate a billing report for the workspace.
+  summary  Generate a billing summary for the workspace.
+  rates    Return current pricing rates.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'balance'.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'usage'.
+Usage: modal billing [OPTIONS] COMMAND [ARGS]...
+Try 'modal billing --help' for help.
+
+Error: No such command 'credits'.
+                              
+  Metered Cost:        29.74  
+    Deployed Apps:     27.37  
+    Notebooks:          2.20  
+    Volumes:            0.16  
+    Ephemeral Apps:     0.00  
+  Credits:            -29.58  
+  Free Storage:        -0.16  
+  Billed Cost:         $0.00  
+                              
 ### exit=0
