@@ -4147,15 +4147,39 @@ def web():
         }
         #generated_gallery.fullscreen .preview .media-button,
         #generated_gallery.fullscreen .preview .media-button img {
-            height: calc(100vh - 120px) !important;
-            max-height: calc(100vh - 120px) !important;
+            height: calc(100vh - 150px) !important;
+            max-height: calc(100vh - 150px) !important;
             width: 100% !important;
             object-fit: contain !important;
         }
-        #generated_gallery .thumbnail-item,
-        #generated_gallery .preview .media-button img {
-            cursor: zoom-in;
+        #generated_gallery.fullscreen .preview {
+            padding-top: 44px !important;
+            box-sizing: border-box !important;
         }
+        /* Exit-fullscreen / Close buttons: pinned to the viewport corner, above everything */
+        #generated_gallery.fullscreen .icon-button-wrapper,
+        #generated_gallery.fullscreen .icon-buttons {
+            position: fixed !important;
+            top: 10px !important;
+            right: 28px !important;
+            left: auto !important;
+            z-index: 100001 !important;
+            background: rgba(255, 255, 255, 0.92) !important;
+            border: 1px solid rgba(0, 0, 0, 0.15) !important;
+            border-radius: 10px !important;
+            padding: 4px 6px !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18) !important;
+            display: flex !important;
+            gap: 6px !important;
+        }
+        #generated_gallery.fullscreen .icon-button-wrapper button,
+        #generated_gallery.fullscreen .icon-buttons button {
+            width: 34px !important;
+            height: 34px !important;
+        }
+        #generated_gallery .thumbnail-item { cursor: pointer; }
+        #generated_gallery .preview .media-button,
+        #generated_gallery .preview .media-button img { cursor: default; }
     }
     @media (max-width: 899px) {
         #lightbox_open_btn { display: none !important; }
