@@ -1,10 +1,10 @@
-# JOB 38: [B] golden backup -> deploy (gallery: no zoom cursor, fullscreen toolbar pinned/visible) -> stop containers. A untouched.
+# JOB 39: [B] golden backup -> deploy (lightbox default on click, classic preview as 2nd option, touch support) -> stop containers. A untouched.
 set -u
 export MODAL_PROFILE=account-b
 STAMP=$(date -u +%Y-%m-%d_%H-%M-%S)
 mkdir -p /tmp/golden/stable-$STAMP
 python3 tools/volsync.py download juggernaut-models /juggernaut_app.py /tmp/golden/stable-$STAMP | tail -1
-echo "Golden $STAMP — password-change version (before gallery cursor/fullscreen toolbar fix). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
+echo "Golden $STAMP — cursor+toolbar fix version (before lightbox-default). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
 python3 tools/volsync.py upload juggernaut-backups /tmp/golden/stable-$STAMP /golden/stable-$STAMP | tail -2
 python3 -m py_compile app/juggernaut_app.py && echo "syntax OK"
 modal deploy app/juggernaut_app.py 2>&1 | tail -4

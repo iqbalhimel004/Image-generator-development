@@ -4182,8 +4182,12 @@ def web():
         #generated_gallery .preview .media-button img { cursor: default; }
     }
     @media (max-width: 899px) {
-        #lightbox_open_btn { display: none !important; }
+        #jug-lightbox .jl-bar .jl-title { display: none; }
+        #jug-lightbox .jl-bar button { padding: 8px 10px; font-size: 12px; }
+        #jug-lightbox .jl-nav { width: 40px; height: 40px; opacity: .6; }
+        #jug-lightbox .jl-foot { font-size: 11px; }
     }
+    #jug-lightbox .jl-stage img { touch-action: none; }
     #original_file_link { display: none !important; }
     /* ---- (2) custom lightbox ---- */
     #jug-lightbox {
@@ -4256,7 +4260,6 @@ def web():
         '<span class="jl-title"></span>' +
         '<button class="jl-zoom" title="Zoom (wheel / click image)">Fit</button>' +
         '<button class="jl-primary jl-download" title="Download original PNG">&#x2B73; Download Original PNG</button>' +
-        '<button class="jl-min" title="Minimize (Esc)">&#x2013; Minimize</button>' +
         '<button class="jl-close" title="Close (Esc)">&#x2715; Close</button>' +
       '</div>' +
       '<div class="jl-stage"><button class="jl-nav jl-prev">&#8249;</button><img alt=""><button class="jl-nav jl-next">&#8250;</button></div>' +
@@ -4264,7 +4267,7 @@ def web():
     document.body.appendChild(box);
     img = q('img', box); title = q('.jl-title', box); foot = q('.jl-foot', box); zoomBtn = q('.jl-zoom', box);
     var stage = q('.jl-stage', box);
-    q('.jl-close', box).onclick = close; q('.jl-min', box).onclick = close;
+    q('.jl-close', box).onclick = close;
     q('.jl-prev', box).onclick = function (e) { e.stopPropagation(); step(-1); };
     q('.jl-next', box).onclick = function (e) { e.stopPropagation(); step(1); };
     q('.jl-download', box).onclick = function (e) { e.stopPropagation(); downloadOriginal(); };
@@ -4275,6 +4278,35 @@ def web():
     window.addEventListener('mousemove', function (e) { if (!drag) return; var dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; tx = drag.tx + dx; ty = drag.ty + dy; apply(); });
     window.addEventListener('mouseup', function () { if (drag) { justDragged = drag.moved; drag = null; stage.classList.remove('dragging'); setTimeout(function () { justDragged = false; }, 50); } });
     stage.addEventListener('click', function (e) { if (e.target === stage) close(); });
+    // ---- touch: 1 finger drag = pan (or swipe prev/next when not zoomed), 2 fingers = pinch zoom, double-tap = zoom
+    var touch = null, lastTap = 0;
+    function dist(t) { var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx * dx + dy * dy); }
+    stage.addEventListener('touchstart', function (e) {
+      if (e.touches.length === 1) {
+        var t = e.touches[0]; var now = Date.now();
+        if (now - lastTap < 300) { setScale(scale > 1.01 ? 1 : 2.5, { clientX: t.clientX, clientY: t.clientY }); lastTap = 0; touch = null; e.preventDefault(); return; }
+        lastTap = now;
+        touch = { mode: 'pan', x: t.clientX, y: t.clientY, tx: tx, ty: ty, moved: false };
+      } else if (e.touches.length === 2) {
+        touch = { mode: 'pinch', d0: dist(e.touches), s0: scale, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 };
+      }
+    }, { passive: false });
+    stage.addEventListener('touchmove', function (e) {
+      if (!touch) return;
+      e.preventDefault();
+      if (touch.mode === 'pan' && e.touches.length === 1) {
+        var t = e.touches[0]; var dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+        if (Math.abs(dx) + Math.abs(dy) > 6) touch.moved = true;
+        if (scale > 1.01) { tx = touch.tx + dx; ty = touch.ty + dy; apply(); } else { touch.dx = dx; }
+      } else if (touch.mode === 'pinch' && e.touches.length === 2) {
+        var s = Math.min(8, Math.max(1, touch.s0 * dist(e.touches) / touch.d0));
+        setScale(s, { clientX: touch.cx, clientY: touch.cy });
+      }
+    }, { passive: false });
+    stage.addEventListener('touchend', function (e) {
+      if (touch && touch.mode === 'pan' && scale <= 1.01 && touch.moved && Math.abs(touch.dx || 0) > 60) { step(touch.dx < 0 ? 1 : -1); }
+      if (e.touches.length === 0) touch = null;
+    });
     document.addEventListener('keydown', function (e) {
       if (!box.classList.contains('open')) return;
       if (e.key === 'Escape') close();
@@ -4335,14 +4367,22 @@ def web():
     })();
   }
   function step(d) { show(idx + d); }
-  function open(i) {
-    if (!desktop()) return;
+  var autoPreview = false;
+  function open(i, fromGrid) {
     build();
+    autoPreview = !!fromGrid;
     if (typeof i !== 'number') i = currentIndex();
     box.classList.add('open'); document.body.style.overflow = 'hidden';
     show(i);
   }
-  function close() { if (!box) return; box.classList.remove('open'); document.body.style.overflow = ''; }
+  function close() {
+    if (!box) return; box.classList.remove('open'); document.body.style.overflow = '';
+    if (autoPreview) {
+      autoPreview = false;
+      var g = q('#generated_gallery'); var x = g && g.querySelector('.preview button[aria-label="Close"]');
+      if (x) x.click();
+    }
+  }
   function downloadOriginal() {
     selectThumb(idx);
     var tries = 0;
@@ -4354,14 +4394,30 @@ def web():
     })();
   }
   document.addEventListener('dblclick', function (e) {
-    if (!desktop()) return;
     var g = e.target.closest && e.target.closest('#generated_gallery'); if (!g) return;
     var th = e.target.closest('.thumbnail-item');
     var i = th ? thumbs().indexOf(th) : currentIndex();
     e.preventDefault(); e.stopPropagation();
     open(i < 0 ? 0 : i);
   }, true);
-  window.__jugLightbox = { open: open, close: close };
+  window.__jugSuppressOnce = false;
+  document.addEventListener('click', function (e) {
+    var g = e.target.closest && e.target.closest('#generated_gallery'); if (!g) return;
+    if (g.querySelector('.preview')) return;                 // classic preview open: leave Gradio alone
+    var th = e.target.closest('.thumbnail-item'); if (!th) return;
+    if (window.__jugSuppressOnce) { window.__jugSuppressOnce = false; return; }
+    var i = thumbs().indexOf(th);
+    setTimeout(function () { open(i < 0 ? 0 : i, true); }, 120);   // let Gradio select + open its preview first
+  }, true);
+  function openClassic() {
+    var g = q('#generated_gallery'); if (!g) return;
+    if (g.querySelector('.preview')) return;                 // already open
+    var t = thumbs(); if (!t.length) return;
+    var i = currentIndex();
+    window.__jugSuppressOnce = true;
+    t[i].click();
+  }
+  window.__jugLightbox = { open: open, close: close, openClassic: openClassic };
 })();
 </script>
 """
@@ -4886,7 +4942,7 @@ def web():
 
                 # Desktop-only: opens the custom lightbox (zoom + original download).
                 lightbox_open = gr.Button(
-                    "🔍 Fullscreen View (zoom · download original)",
+                    "🖼 Classic Preview (Gradio viewer)",
                     elem_id="lightbox_open_btn",
                     size="sm",
                 )
@@ -4964,7 +5020,7 @@ def web():
             fn=None,
             inputs=None,
             outputs=None,
-            js="() => { if (window.__jugLightbox) { window.__jugLightbox.open(); } }",
+            js="() => { if (window.__jugLightbox) { window.__jugLightbox.openClassic(); } }",
         )
 
         generate_button.click(
