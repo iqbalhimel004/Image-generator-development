@@ -4240,8 +4240,10 @@ def web():
   function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function thumbs() {
     var g = q('#generated_gallery'); if (!g) return [];
-    var t = qa('.thumbnail-item', g).filter(function (el) { return el.querySelector('img'); });
-    return t;
+    // In Gradio preview mode the strip thumbnails are the live ones; grid copies may still exist.
+    var scope = g.querySelector('.preview .thumbnails') || g;
+    var t = qa('.thumbnail-item', scope).filter(function (el) { return el.querySelector('img'); });
+    var seen = {}; return t.filter(function (el) { var k = el.querySelector('img').src; if (seen[k]) return false; seen[k] = 1; return true; });
   }
   function currentIndex() {
     var t = thumbs(); var i = t.findIndex(function (el) { return el.classList.contains('selected'); });
