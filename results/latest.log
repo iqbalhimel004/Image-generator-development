@@ -1,12 +1,16 @@
-### run 35009330430 · Tue Sep 15 18:44:35 UTC 2026 · # JOB 35: [B] golden backup -> deploy (tabs layout: Generate / Inpaint, shared settings, results only in main gallery) -> stop containers. A untouched.
+### run 35237960029 · Thu Sep 17 15:05:54 UTC 2026 · # JOB 36: [B] golden backup -> deploy (web portal password change) -> stop web container so new password applies. A untouched.
 downloaded 1 files from juggernaut-models:/juggernaut_app.py
-  FILE           120  golden/stable-2026-09-15_18-44-35/RESTORE_POINT.txt
-  FILE        157581  golden/stable-2026-09-15_18-44-35/juggernaut_app.py
+  FILE           118  golden/stable-2026-09-17_15-05-54/RESTORE_POINT.txt
+  FILE        159270  golden/stable-2026-09-17_15-05-54/juggernaut_app.py
 syntax OK
-✓ App deployed in 1.904s! 🎉
+✓ App deployed in 2.882s! 🎉
 
 View Deployment: 
 https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
 ✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+=== workspace / billing info available via CLI? ===
+account-b
+Usage: modal [OPTIONS] COMMAND [ARGS]...
+  billing    View workspace billing information.
 done
 ### exit=0
