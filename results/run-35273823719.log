@@ -1,0 +1,14 @@
+### run 35273823719 · Thu Sep 17 20:57:03 UTC 2026 · # JOB 40: [B] golden backup -> deploy (lightbox thumbs scope fix) -> stop containers. A untouched.
+downloaded 1 files from juggernaut-models:/juggernaut_app.py
+  FILE           119  golden/stable-2026-09-17_20-57-03/RESTORE_POINT.txt
+  FILE        163554  golden/stable-2026-09-17_20-57-03/juggernaut_app.py
+syntax OK
+✓ App deployed in 1.574s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+stopping ta-01M2RJ93XBT3VT0D8EXHWB4BYR
+stopping ta-01M2RJ8YW12PBZGCZDR2MRBPHR
+done
+### exit=0
