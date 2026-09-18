@@ -4511,6 +4511,31 @@ def web():
   }
   forceDark();
   document.addEventListener('DOMContentLoaded', forceDark);
+
+  // ---- session heartbeat: sign this device out when the password changes ----
+  var signedOut = false;
+  function showSignedOut() {
+    if (signedOut) return; signedOut = true;
+    var o = document.createElement('div');
+    o.id = 'jug-signed-out';
+    o.style.cssText = 'position:fixed;inset:0;z-index:100010;background:rgba(6,6,8,.96);color:#e7eaf0;display:flex;align-items:center;justify-content:center;text-align:center;font-family:Inter,system-ui,sans-serif;padding:24px';
+    o.innerHTML = '<div><div style="font-size:34px;margin-bottom:10px">&#128274;</div>' +
+      '<div style="font-size:18px;font-weight:700;margin-bottom:6px">Signed out</div>' +
+      '<div style="color:#8b93a7;font-size:14px">The password was changed. Reloading &mdash; sign in with the new password.</div></div>';
+    document.body.appendChild(o);
+    setTimeout(function () { location.reload(); }, 2500);
+  }
+  function pingAuth() {
+    if (signedOut) return;
+    try {
+      fetch(new URL('/auth/ping', location.origin).toString(), { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) { if (r.status === 401) showSignedOut(); })
+        .catch(function () {});
+    } catch (e) {}
+  }
+  setInterval(pingAuth, 20000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) pingAuth(); });
+  window.addEventListener('focus', pingAuth);
   new MutationObserver(function () {
     var c = document.querySelector('.gradio-container');
     if (c && !c.classList.contains('dark')) c.classList.add('dark');
@@ -4534,7 +4559,9 @@ def web():
     .st-logo { width: 36px; height: 36px; border-radius: 10px; flex: 0 0 36px;
                background: radial-gradient(circle at 30% 30%, #ffbf47, #b86e00 70%);
                display: grid; place-items: center; color: #1a1200; font-size: 20px; font-weight: 700; }
-    .st-name { font-size: 20px; font-weight: 700; color: #e7eaf0; letter-spacing: .2px; line-height: 1.2; }
+    .st-name { font-size: 20px; font-weight: 700; color: #e7eaf0; letter-spacing: .2px; line-height: 1.2; white-space: nowrap; }
+    @media (max-width: 1180px) { .st-sub { display: none; } }
+    #acc_account { margin-top: 12px !important; }
     .st-sub { font-size: 12.5px; color: #8b93a7; margin-top: 2px; }
     #studio_header { display: flex !important; flex-wrap: nowrap !important; }
     #studio_header > .form { display: flex !important; flex-direction: row !important; flex: 0 0 auto !important;
@@ -4704,8 +4731,8 @@ def web():
             return (f"❌ Could not save the new password: {error}",) + clear
 
         return (
-            "✅ Password changed. Reload the page and sign in with the new password "
-            "(your browser still holds the old one).",
+            "✅ Password changed. All signed-in devices — including this one — will be "
+            "signed out within ~20 s and asked for the new password.",
         ) + clear
 
 
@@ -4876,30 +4903,6 @@ def web():
                                 label="Sampler / Scheduler",
                                 interactive=True,
                             )
-
-                            gr.Markdown(
-                                "**🔐 Change password** — requires the current password "
-                                "*and* the admin secret.",
-                                elem_id="pw_help",
-                            )
-                            with gr.Row():
-                                pw_current = gr.Textbox(
-                                    label="Current password", type="password", elem_id="pw_current",
-                                )
-                                pw_secret = gr.Textbox(
-                                    label="Admin secret", type="password", elem_id="pw_secret",
-                                )
-                            with gr.Row():
-                                pw_new = gr.Textbox(
-                                    label="New password", type="password", elem_id="pw_new",
-                                )
-                                pw_confirm = gr.Textbox(
-                                    label="Confirm new password", type="password", elem_id="pw_confirm",
-                                )
-                            pw_button = gr.Button(
-                                "Change password", size="sm", elem_id="pw_change_btn",
-                            )
-                            pw_status = gr.Markdown("", elem_id="pw_status")
 
                         # ---- 🎛 Advanced ----
                         with gr.Accordion(
@@ -5180,6 +5183,33 @@ def web():
                             value="",
                             elem_id="inpaint_progress",
                         )
+
+                # ---- 🔐 Account (own section, independent of generation settings) ----
+                with gr.Accordion("🔐  Account  ·  change password", open=False, elem_id="acc_account"):
+                    gr.Markdown(
+                        "Changing the password requires the **current password** *and* the "
+                        "**admin secret**. Every signed-in device (including this one) is "
+                        "signed out and asked for the new password.",
+                        elem_id="pw_help",
+                    )
+                    with gr.Row():
+                        pw_current = gr.Textbox(
+                            label="Current password", type="password", elem_id="pw_current",
+                        )
+                        pw_secret = gr.Textbox(
+                            label="Admin secret", type="password", elem_id="pw_secret",
+                        )
+                    with gr.Row():
+                        pw_new = gr.Textbox(
+                            label="New password", type="password", elem_id="pw_new",
+                        )
+                        pw_confirm = gr.Textbox(
+                            label="Confirm new password", type="password", elem_id="pw_confirm",
+                        )
+                    pw_button = gr.Button(
+                        "Change password", size="sm", elem_id="pw_change_btn",
+                    )
+                    pw_status = gr.Markdown("", elem_id="pw_status")
 
             # ============================ RIGHT: results ============================
             with gr.Column(scale=7, elem_id="desktop_output"):
@@ -5479,6 +5509,10 @@ def web():
 
             except Exception:
                 valid = False
+
+        if request.url.path == "/auth/ping":
+            # Heartbeat used by the page to notice a password change on any device.
+            return Response(status_code=204 if valid else 401, headers={"Cache-Control": "no-store"})
 
         if not valid:
 
