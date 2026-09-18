@@ -4570,7 +4570,8 @@ def web():
         #hdr_model input, #hdr_gpu input { width: 100% !important; min-width: 0 !important; padding-right: 34px !important; text-overflow: ellipsis !important; }
         #hdr_model .icon-wrap, #hdr_gpu .icon-wrap { right: 10px !important; }
         #prompt_chips { flex-wrap: nowrap !important; }
-        #prompt_chips > .form, #prompt_chips > div { flex: 1 1 50% !important; min-width: 0 !important; }
+        #prompt_chips > .form { flex: 1 1 100% !important; flex-direction: row !important; flex-wrap: nowrap !important; gap: 6px !important; }
+        #prompt_chips > .form > .block { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
         #prompt_chips label { width: 100% !important; justify-content: flex-start !important; font-size: 12px !important; padding: 5px 8px !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
     }
     """
