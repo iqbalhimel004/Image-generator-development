@@ -1,12 +1,19 @@
-### run 35354802404 · Fri Sep 18 14:12:46 UTC 2026 · # JOB 47: [B] golden backup -> deploy Aperture Studio UI (compact layout + dark theme; wiring verified identical in job 46) -> stop containers. A untouched.
-downloaded 1 files from juggernaut-models:/juggernaut_app.py
-  FILE           166  golden/stable-2026-09-18_14-12-46/RESTORE_POINT.txt
-  FILE        166021  golden/stable-2026-09-18_14-12-46/juggernaut_app.py
+### run 35355495100 · Fri Sep 18 14:19:38 UTC 2026 · # JOB 48: [B] build test -> (if PASS) golden backup -> deploy Aperture Studio v23 (preset double-event fix, header row CSS, shorter mode info) -> stop containers. A untouched.
 syntax OK
-✓ App deployed in 2.112s! 🎉
+components=96 dependencies=14 title='Aperture Studio'
+elem_ids: acc_advanced, acc_detailer, acc_settings, chip_realism, chip_translate, desktop_controls, desktop_output, desktop_workspace, download_original_btn, face_prompt_box, gallery_actions, generate_button, generated_gallery, generation_info_box, hand_prompt_box, hdr_gpu, hdr_model, inpaint_button, inpaint_editor, inpaint_help, inpaint_negative_box, inpaint_progress, inpaint_prompt_box, lightbox_open_btn, main_tabs, mode_radio, negative_box, original_file_link, progress_display, prompt_box, prompt_chips, studio_brand, studio_header
+wiring: [["apply_aspect_shortcut", 3, 2], ["apply_preset", 4, 9], ["generate_stream", 27, 3], ["inpaint_stream", 17, 4], ["js-only", 0, 0], ["reset_aspect_shortcut", 0, 1], ["reset_aspect_shortcut", 0, 1], ["reset_aspect_shortcut", 0, 1], ["selected_original_download_both", 0, 2], ["send_original_to_inpaint", 1, 1], ["shrink_editor_value", 1, 1], ["swap_width_height", 3, 3], ["toggle_face_detailer_controls", 1, 2], ["toggle_hand_detailer_controls", 1, 2]]
+new /
+wiring identical to baseline ✓
+UI_BUILD_TEST PASS
+downloaded 1 files from juggernaut-models:/juggernaut_app.py
+  FILE           102  golden/stable-2026-09-18_14-19-57/RESTORE_POINT.txt
+  FILE        173066  golden/stable-2026-09-18_14-19-57/juggernaut_app.py
+✓ App deployed in 1.489s! 🎉
 
 View Deployment: 
 https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
 ✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+stopping ta-01M2TE09C5QPB7CNBKKGBZXFER
 done
 ### exit=0
