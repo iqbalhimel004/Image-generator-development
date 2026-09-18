@@ -4564,8 +4564,14 @@ def web():
         #studio_header { flex-wrap: wrap !important; display: flex !important; }
         #studio_brand { flex: 1 1 100% !important; }
         .st-sub { display: none; }
-        #studio_header > .form { flex: 1 1 100% !important; }
-        #hdr_model, #hdr_gpu { flex: 1 1 45% !important; min-width: 0 !important; }
+        #studio_header > .form { flex: 1 1 100% !important; flex-direction: column !important; gap: 6px !important; }
+        #hdr_model, #hdr_gpu { flex: 1 1 100% !important; width: 100% !important; min-width: 0 !important; }
+        #hdr_model .wrap-inner, #hdr_gpu .wrap-inner { width: 100% !important; }
+        #hdr_model input, #hdr_gpu input { width: 100% !important; min-width: 0 !important; padding-right: 34px !important; text-overflow: ellipsis !important; }
+        #hdr_model .icon-wrap, #hdr_gpu .icon-wrap { right: 10px !important; }
+        #prompt_chips { flex-wrap: nowrap !important; }
+        #prompt_chips > .form, #prompt_chips > div { flex: 1 1 50% !important; min-width: 0 !important; }
+        #prompt_chips label { width: 100% !important; justify-content: flex-start !important; font-size: 12px !important; padding: 5px 8px !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
     }
     """
 
@@ -4697,7 +4703,7 @@ def web():
                             ],
                             value="Fast",
                             label="Mode",
-                            info="Fast ≈ 12 s  ·  Highest Quality ≈ 30 s  ·  Ultra Realistic ≈ 45 s (HQ + Hires Refine + Realism preset)",
+                            info="≈ 12 s · 30 s · 45 s per image  —  Ultra = HQ + Hires Refine + Realism preset",
                             elem_id="mode_radio",
                         )
 
@@ -4848,7 +4854,7 @@ def web():
 
                         # ---- 👤 Detailer (off by default, folded) ----
                         with gr.Accordion(
-                            "👤  Detailer  ·  face / hand (off)",
+                            "👤  Detailer  ·  face / hand",
                             open=False,
                             elem_id="acc_detailer",
                         ):
