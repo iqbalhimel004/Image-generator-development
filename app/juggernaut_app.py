@@ -4372,6 +4372,7 @@ def web():
   var autoPreview = false;
   function open(i, fromGrid) {
     build();
+    if (!thumbs().length) return;
     autoPreview = !!fromGrid;
     if (typeof i !== 'number') i = currentIndex();
     box.classList.add('open'); document.body.style.overflow = 'hidden';
@@ -4509,7 +4510,7 @@ def web():
                     ),
                 )
 
-                with gr.Tabs(elem_id="main_tabs"):
+                with gr.Tabs(elem_id="main_tabs") as main_tabs:
                     with gr.Tab("✨ Generate", id="tab_generate"):
                         prompt = gr.Textbox(
                             label="Prompt",
@@ -5010,6 +5011,19 @@ def web():
         ):
             path = selected_original_download(request, evt)
             return path, path
+
+        def on_main_tab_change(evt: gr.SelectData):
+            # Hide the txt2img Generate button while the Inpaint tab is active
+            on_generate = evt.index == 0 or "Generate" in str(evt.value)
+            return gr.update(visible=on_generate)
+
+        main_tabs.select(
+            fn=on_main_tab_change,
+            inputs=None,
+            outputs=[generate_button],
+            queue=False,
+            show_progress="hidden",
+        )
 
         gallery.select(
             fn=selected_original_download_both,
