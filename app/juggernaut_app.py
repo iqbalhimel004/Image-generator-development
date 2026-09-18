@@ -4420,7 +4420,22 @@ def web():
     window.__jugSuppressOnce = true;
     t[i].click();
   }
-  window.__jugLightbox = { open: open, close: close, openClassic: openClassic };
+  // Hide the txt2img Generate button while the Inpaint tab is active
+  // (client-side only: instant, no server round trip, no race on fast clicks).
+  function syncGenerateButton() {
+    var btn = q('#generate_button'); var tabs = qa('#main_tabs [role="tab"]');
+    if (!btn || !tabs.length) return;
+    var sel = tabs.filter(function (t) { return t.getAttribute('aria-selected') === 'true'; })[0];
+    var onInpaint = !!sel && /Inpaint/i.test(sel.textContent || '');
+    btn.style.display = onInpaint ? 'none' : '';
+  }
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.closest && e.target.closest('#main_tabs [role="tab"]')) setTimeout(syncGenerateButton, 0);
+  }, true);
+  new MutationObserver(function () { syncGenerateButton(); })
+    .observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['aria-selected'] });
+  syncGenerateButton();
+  window.__jugLightbox = { open: open, close: close, openClassic: openClassic, syncGenerateButton: syncGenerateButton };
 })();
 </script>
 """
@@ -5011,19 +5026,6 @@ def web():
         ):
             path = selected_original_download(request, evt)
             return path, path
-
-        def on_main_tab_change(evt: gr.SelectData):
-            # Hide the txt2img Generate button while the Inpaint tab is active
-            on_generate = evt.index == 0 or "Generate" in str(evt.value)
-            return gr.update(visible=on_generate)
-
-        main_tabs.select(
-            fn=on_main_tab_change,
-            inputs=None,
-            outputs=[generate_button],
-            queue=False,
-            show_progress="hidden",
-        )
 
         gallery.select(
             fn=selected_original_download_both,
