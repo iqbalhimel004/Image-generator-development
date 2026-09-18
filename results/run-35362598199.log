@@ -1,0 +1,9 @@
+### run 35362598199 · Fri Sep 18 15:28:21 UTC 2026 · # JOB 52: [B] build test (baseline v26, +1 handler allowed) -> (if PASS) golden backup -> deploy v27: in-app Change password (config Volume aperture-config, admin secret hash) -> stop containers. A untouched.
+syntax OK
+    f_res = res(*args, **kwargs)
+            ^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/Image-generator-development/Image-generator-development/app/juggernaut_app.py", line 5313, in web
+    fn=change_password,
+       ^^^^^^^^^^^^^^^
+UnboundLocalError: cannot access local variable 'change_password' where it is not associated with a value
+BUILD TEST FAILED — not deploying
