@@ -1,0 +1,5197 @@
+
+import modal
+
+APP_NAME = "juggernaut-ragnarok-web"
+
+UI_USER = "iqbal"
+UI_PASSWORD = "414144635h"
+
+app = modal.App(APP_NAME)
+model_volume = modal.Volume.from_name("juggernaut-models")
+
+# SDXL-family checkpoints available in the UI "Model" dropdown.
+# All paths live on the juggernaut-models Volume (mounted at /models).
+DEFAULT_MODEL_NAME = "Juggernaut XL Ragnarok"
+MODEL_REGISTRY = {
+    "Juggernaut XL Ragnarok": "/models/juggernautXL_ragnarokBy.safetensors",
+    "RealVisXL V5.0": "/models/checkpoints/RealVisXL_V5.0_fp16.safetensors",
+    "CyberRealistic XL v10": "/models/checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors",
+}
+
+
+# ============================================================
+# BUILD: NMKD UPSCALER
+# ============================================================
+
+def download_nmkd():
+    from huggingface_hub import hf_hub_download
+
+    hf_hub_download(
+        repo_id="gemasai/4x_NMKD-Siax_200k",
+        filename="4x_NMKD-Siax_200k.pth",
+        local_dir="/opt/upscalers",
+    )
+
+
+# ============================================================
+# GPU IMAGE
+# ============================================================
+
+gpu_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install(
+        "libgl1",
+        "libglib2.0-0",
+    )
+    .pip_install(
+        "torch==2.8.0",
+        "torchvision==0.23.0",
+        "diffusers==0.35.1",
+        "transformers==4.56.0",
+        "tokenizers==0.22.0",
+        "huggingface-hub==0.36.0",
+        "accelerate==1.10.1",
+        "safetensors",
+        "ultralytics==8.4.146",
+        "spandrel==0.4.2",
+        "Pillow",
+        "numpy",
+        "lark==1.3.1",
+        "https://github.com/xhinker/sd_embed/archive/4a47f71150a22942fa606fb741a1c971d95ba56f.zip",
+    )
+    .run_function(download_nmkd)
+)
+
+
+
+# ============================================================
+# BENGALI -> ENGLISH TRANSLATOR
+# ============================================================
+
+def _download_bn_en_translator():
+
+    from huggingface_hub import snapshot_download
+
+    snapshot_download(
+        repo_id="Helsinki-NLP/opus-mt-bn-en",
+        local_dir="/opt/bn-en-translator",
+    )
+
+
+translator_image = (
+    modal.Image.debian_slim(
+        python_version="3.12"
+    )
+
+    # CPU-only PyTorch:
+    # no CUDA packages are needed for translation.
+    .pip_install(
+        "torch==2.8.0",
+        index_url=(
+            "https://download.pytorch.org/whl/cpu"
+        ),
+    )
+
+    .pip_install(
+        "transformers==4.56.0",
+        "huggingface-hub==0.36.0",
+        "sentencepiece==0.2.1",
+        "sacremoses==0.1.1",
+    )
+
+    # Bake the translator into the Modal Image.
+    # It will not download again on every request.
+    .run_function(
+        _download_bn_en_translator
+    )
+)
+
+
+@app.cls(
+    image=translator_image,
+    cpu=2.0,
+    memory=3072,
+    min_containers=0,
+    max_containers=1,
+    scaledown_window=60,
+    timeout=180,
+    secrets=[
+        modal.Secret.from_name("gemini-api-key"),
+    ],
+)
+class BengaliTranslator:
+    """Bengali -> English translator.
+
+    Primary engine: Google Gemini (translation + photorealistic prompt
+    enhancement for the main prompt; faithful translation for the other
+    fields). Fallback engine: the original local opus-mt-bn-en model, used
+    automatically whenever Gemini is unavailable, so behaviour never gets
+    worse than before.
+    """
+
+    GEMINI_TIMEOUT_SECONDS = 20
+
+    # Tried in order; a model that is retired/404s is skipped automatically.
+    GEMINI_FALLBACK_MODELS = (
+        "gemini-3.5-flash-lite",
+        "gemini-flash-latest",
+    )
+
+    GEMINI_INSTRUCTIONS = (
+        "You prepare prompts for a Stable Diffusion XL (Juggernaut) image "
+        "generator. The input is a JSON object with the fields prompt, "
+        "negative_prompt, face_prompt and hand_prompt. Any field may be "
+        "empty, Bengali, English or mixed.\n"
+        "Rules:\n"
+        "1. prompt: first translate the Bengali faithfully into natural "
+        "English, then rewrite it as a high-quality SDXL prompt. Keep EVERY "
+        "subject, number of people, action, clothing, object, place, time of "
+        "day, mood and style the user asked for. Never add new subjects, "
+        "never remove or change the user's intent. Add only concise "
+        "photographic detail: lighting, camera or lens, skin/fabric texture, "
+        "composition, and quality words such as 'photorealistic, highly "
+        "detailed, sharp focus, 8k'. Use comma-separated phrases, 40-90 "
+        "words. If the user clearly asks for a non-photographic style "
+        "(cartoon, anime, oil painting, sketch...), keep that style and do "
+        "not force photorealism.\n"
+        "2. negative_prompt, face_prompt, hand_prompt: faithful translation "
+        "only, comma-separated, no additions, no enhancement.\n"
+        "3. Text that is already English must stay exactly unchanged. In "
+        "mixed text translate only the Bengali parts.\n"
+        "4. Use standard English spellings for Bengali names and places "
+        "(e.g. Dhaka, Sundarbans, Cox's Bazar, Padma river).\n"
+        "5. Empty input fields stay empty.\n"
+        "6. Output ONLY a JSON object with exactly these keys: prompt, "
+        "negative_prompt, face_prompt, hand_prompt. No markdown, no notes."
+    )
+
+    @modal.enter()
+    def load(self):
+
+        import os
+
+        # ---- fallback engine (opus-mt) is loaded lazily on first use ----
+        # Loading transformers + the model costs ~15-20 s of cold start;
+        # with Gemini as the primary engine it is rarely needed.
+        self.tokenizer = None
+        self.model = None
+
+        # ---- primary engine ----
+        self.gemini_key = (
+            os.environ.get("GEMINI_API_KEY", "").strip()
+        )
+        self.gemini_model = (
+            os.environ.get("GEMINI_MODEL", "gemini-3.6-flash").strip()
+        )
+
+        print(
+            "Bengali -> English translator ready. "
+            f"gemini={'on' if self.gemini_key else 'OFF (no key)'} "
+            f"model={self.gemini_model}",
+            flush=True,
+        )
+
+    # --------------------------------------------------------
+    # helpers
+    # --------------------------------------------------------
+
+    def _has_bengali(self, text):
+
+        if not text:
+            return False
+
+        return any(
+            "ঀ" <= ch <= "৿"
+            for ch in text
+        )
+
+    def _ensure_fallback_model(self):
+        """Load the original opus-mt model on demand (idempotent)."""
+
+        if self.model is not None:
+            return
+
+        import time
+
+        started = time.monotonic()
+
+        from transformers import (
+            AutoTokenizer,
+            AutoModelForSeq2SeqLM,
+        )
+
+        model_dir = "/opt/bn-en-translator"
+
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            model_dir,
+            local_files_only=True,
+        )
+        self.model = AutoModelForSeq2SeqLM.from_pretrained(
+            model_dir,
+            local_files_only=True,
+        )
+        self.model.eval()
+
+        print(
+            "JUGGERNAUT_TRANSLATE opus-mt fallback loaded in "
+            f"{time.monotonic() - started:.1f}s",
+            flush=True,
+        )
+
+    def _translate_one(self, text):
+        """Original opus-mt translation (fallback)."""
+
+        import torch
+
+        if not text:
+            return ""
+
+        self._ensure_fallback_model()
+
+        text = text.strip()
+
+        # English-only text is preserved exactly.
+        if not self._has_bengali(text):
+            return text
+
+        encoded = self.tokenizer(
+            text,
+            return_tensors="pt",
+            truncation=True,
+            max_length=512,
+        )
+
+        with torch.inference_mode():
+            generated = self.model.generate(
+                **encoded,
+                num_beams=4,
+                do_sample=False,
+                max_new_tokens=256,
+                early_stopping=True,
+            )
+
+        result = self.tokenizer.decode(
+            generated[0],
+            skip_special_tokens=True,
+        )
+
+        return result.strip()
+
+    def _gemini_request(self, payload, model, style_hint=""):
+        """Single HTTPS call to Gemini generateContent (stdlib only)."""
+
+        import json
+        import urllib.request
+
+        user_text = json.dumps(payload, ensure_ascii=False)
+        if style_hint:
+            user_text += (
+                "\n\nAdditional instruction for the prompt field: "
+                + str(style_hint)
+            )
+
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model}:generateContent"
+        )
+
+        body = json.dumps(
+            {
+                "system_instruction": {
+                    "parts": [{"text": self.GEMINI_INSTRUCTIONS}]
+                },
+                "contents": [
+                    {
+                        "role": "user",
+                        "parts": [{"text": user_text}],
+                    }
+                ],
+                "generationConfig": {
+                    "temperature": 0.3,
+                    "maxOutputTokens": 1024,
+                    "responseMimeType": "application/json",
+                },
+            }
+        ).encode("utf-8")
+
+        request = urllib.request.Request(
+            url,
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.gemini_key,
+            },
+        )
+
+        with urllib.request.urlopen(
+            request,
+            timeout=self.GEMINI_TIMEOUT_SECONDS,
+        ) as response:
+            data = json.loads(response.read().decode("utf-8"))
+
+        text = (
+            data["candidates"][0]["content"]["parts"][0]["text"]
+        )
+
+        # Be tolerant of accidental ```json fences.
+        text = text.strip()
+        if text.startswith("```"):
+            text = text.strip("`")
+            if text.lower().startswith("json"):
+                text = text[4:]
+
+        return json.loads(text)
+
+    def _translate_with_gemini(self, fields, style_hint=""):
+        """Returns dict of 4 fields or raises."""
+
+        import time
+
+        payload = {
+            key: (value or "").strip()
+            for key, value in fields.items()
+        }
+
+        last_error = None
+
+        candidates = [self.gemini_model] + [
+            m for m in self.GEMINI_FALLBACK_MODELS
+            if m != self.gemini_model
+        ]
+
+        result = None
+
+        for index, model in enumerate(candidates):
+            try:
+                result = self._gemini_request(payload, model, style_hint)
+                self.gemini_model_used = model
+                break
+            except Exception as error:  # noqa: BLE001
+                last_error = error
+                print(
+                    "JUGGERNAUT_TRANSLATE gemini model "
+                    f"{model} failed: {error!r}",
+                    flush=True,
+                )
+                if index < len(candidates) - 1:
+                    time.sleep(0.5)
+
+        if result is None:
+            raise RuntimeError(
+                f"gemini failed for all models {candidates}: "
+                f"{last_error!r}"
+            )
+
+        if not isinstance(result, dict):
+            raise ValueError("gemini returned non-object JSON")
+
+        cleaned = {}
+
+        for key, original in payload.items():
+
+            # Guard rails: English-only or empty inputs are never altered,
+            # whatever the model returned.
+            if not original or not self._has_bengali(original):
+                cleaned[key] = original
+                continue
+
+            value = result.get(key)
+
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(
+                    f"gemini returned empty/invalid value for {key}"
+                )
+
+            value = " ".join(value.split())
+
+            # Leftover Bengali means the translation is incomplete.
+            if self._has_bengali(value):
+                raise ValueError(
+                    f"gemini left Bengali text in {key}"
+                )
+
+            cleaned[key] = value
+
+        return cleaned
+
+    # --------------------------------------------------------
+    # public API (signature unchanged)
+    # --------------------------------------------------------
+
+    @modal.method()
+    def translate_fields(
+        self,
+        prompt,
+        negative_prompt,
+        face_prompt,
+        hand_prompt,
+        style_hint="",
+    ):
+
+        import time
+
+        fields = {
+            "prompt": prompt or "",
+            "negative_prompt": negative_prompt or "",
+            "face_prompt": face_prompt or "",
+            "hand_prompt": hand_prompt or "",
+        }
+
+        # Nothing Bengali anywhere -> identical to previous behaviour.
+        if not any(self._has_bengali(v) for v in fields.values()):
+            return (
+                fields["prompt"].strip(),
+                fields["negative_prompt"].strip(),
+                fields["face_prompt"].strip(),
+                fields["hand_prompt"].strip(),
+                "none (already English)",
+            )
+
+        if self.gemini_key:
+            started = time.monotonic()
+            try:
+                result = self._translate_with_gemini(fields, style_hint)
+                print(
+                    "JUGGERNAUT_TRANSLATE engine=gemini "
+                    f"model={getattr(self, 'gemini_model_used', self.gemini_model)} "
+                    f"seconds={time.monotonic() - started:.2f}",
+                    flush=True,
+                )
+                return (
+                    result["prompt"],
+                    result["negative_prompt"],
+                    result["face_prompt"],
+                    result["hand_prompt"],
+                    f"Gemini ({getattr(self, 'gemini_model_used', self.gemini_model)})",
+                )
+            except Exception as error:  # noqa: BLE001
+                print(
+                    "JUGGERNAUT_TRANSLATE engine=gemini FAILED -> "
+                    f"falling back to opus-mt: {error!r}",
+                    flush=True,
+                )
+        else:
+            print(
+                "JUGGERNAUT_TRANSLATE engine=opus-mt (no GEMINI_API_KEY)",
+                flush=True,
+            )
+
+        # ---- fallback: original behaviour ----
+        return (
+            self._translate_one(fields["prompt"]),
+            self._translate_one(fields["negative_prompt"]),
+            self._translate_one(fields["face_prompt"]),
+            self._translate_one(fields["hand_prompt"]),
+            "opus-mt fallback (Gemini unavailable)",
+        )
+
+
+# ============================================================
+# WEB IMAGE
+# ============================================================
+
+web_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install(
+        "gradio==5.49.1",
+        "Pillow",
+    )
+)
+
+
+# ============================================================
+# GPU WORKER
+# ============================================================
+
+@app.cls(
+    image=gpu_image,
+    gpu="L4",
+    cpu=4.0,
+    memory=16384,
+    volumes={"/models": model_volume},
+    min_containers=0,
+    max_containers=1,
+    scaledown_window=300,
+    timeout=1200,
+    startup_timeout=900,
+    enable_memory_snapshot=True,
+    experimental_options={
+        "enable_gpu_snapshot": True,
+    },
+)
+class Model:
+
+    @modal.enter(snap=True)
+    def load(self):
+
+        import hashlib
+        import os
+        import torch
+        import time as _startup_time
+
+        _startup_started = _startup_time.monotonic()
+        _startup_last = _startup_started
+        _startup_parts = {}
+
+        def _startup_mark(name):
+            nonlocal _startup_last
+
+            _now = _startup_time.monotonic()
+            _seconds = _now - _startup_last
+
+            _startup_parts[name] = _seconds
+            _startup_last = _now
+
+            print(
+                "JUGGERNAUT_STARTUP_TIMING "
+                f"stage={name} "
+                f"seconds={_seconds:.3f}",
+                flush=True,
+            )
+
+        from ultralytics import YOLO
+        from huggingface_hub import hf_hub_download
+
+        from diffusers import (
+            StableDiffusionXLPipeline,
+            StableDiffusionXLImg2ImgPipeline,
+            DPMSolverMultistepScheduler,
+        )
+
+        from spandrel import (
+            ImageModelDescriptor,
+            ModelLoader,
+        )
+
+        _startup_mark("python_imports")
+
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.set_float32_matmul_precision("high")
+
+        model_path = (
+            "/models/juggernautXL_ragnarokBy.safetensors"
+        )
+
+        if not os.path.isfile(model_path):
+            raise FileNotFoundError(
+                f"Juggernaut checkpoint not found: {model_path}"
+            )
+
+        # ----------------------------------------
+        # ADetailer detector paths
+        # ----------------------------------------
+
+        def detector_path(filename):
+
+            permanent = f"/models/adetailer/{filename}"
+
+            if os.path.isfile(permanent):
+                return permanent
+
+            return hf_hub_download(
+                repo_id="Bingsu/adetailer",
+                filename=filename,
+                local_dir="/tmp/adetailer",
+            )
+
+        face_path = detector_path(
+            "face_yolov9c.pt"
+        )
+
+        hand_path = detector_path(
+            "hand_yolov9c.pt"
+        )
+
+        _startup_mark("detector_paths")
+
+        self.face_detector = YOLO(face_path)
+        self.hand_detector = YOLO(hand_path)
+
+        _startup_mark("yolo_init")
+
+        # ----------------------------------------
+        # Juggernaut SDXL
+        # ----------------------------------------
+
+        print("Loading Juggernaut Ragnarok...")
+
+        self.pipe = (
+            StableDiffusionXLPipeline.from_single_file(
+                model_path,
+                config=(
+                    "stabilityai/"
+                    "stable-diffusion-xl-base-1.0"
+                ),
+                torch_dtype=torch.float16,
+                use_safetensors=True,
+            )
+        )
+
+        _startup_mark("sdxl_from_single_file")
+
+        self.pipe = self.pipe.to("cuda")
+
+        self.pipe.text_encoder.to(
+            device="cuda",
+            dtype=torch.float16,
+        )
+
+        self.pipe.text_encoder_2.to(
+            device="cuda",
+            dtype=torch.float16,
+        )
+
+        _startup_mark("cuda_transfer")
+
+        self._scheduler_base_config = dict(
+            self.pipe.scheduler.config
+        )
+
+        self.pipe.scheduler = (
+            DPMSolverMultistepScheduler.from_config(
+                self._scheduler_base_config,
+                algorithm_type="sde-dpmsolver++",
+                use_karras_sigmas=True,
+            )
+        )
+
+        self.pipe.enable_vae_tiling()
+
+        # Optional fp16-fixed SDXL VAE (madebyollin/sdxl-vae-fp16-fix).
+        # Kept alongside the checkpoint's own VAE; swapped per request.
+        self.vae_original = self.pipe.vae
+        self.vae_fixed = None
+        fixed_vae_dir = "/models/sdxl-vae-fp16-fix"
+        if os.path.isdir(fixed_vae_dir):
+            try:
+                from diffusers import AutoencoderKL
+
+                self.vae_fixed = AutoencoderKL.from_pretrained(
+                    fixed_vae_dir,
+                    torch_dtype=torch.float16,
+                ).to("cuda")
+                self.vae_fixed.enable_tiling()
+                print("Fixed fp16 VAE loaded.", flush=True)
+            except Exception as error:  # noqa: BLE001
+                self.vae_fixed = None
+                print(f"Fixed VAE load failed: {error!r}", flush=True)
+        else:
+            print("Fixed VAE not present; using checkpoint VAE.", flush=True)
+
+        _startup_mark("base_scheduler_setup")
+
+        # Same components reused for detailer img2img
+        self.img2img = (
+            StableDiffusionXLImg2ImgPipeline(
+                **self.pipe.components
+            )
+        )
+
+        self.img2img.scheduler = (
+            DPMSolverMultistepScheduler.from_config(
+                self.img2img.scheduler.config,
+                algorithm_type="sde-dpmsolver++",
+                use_karras_sigmas=True,
+            )
+        )
+
+        self.img2img.enable_vae_tiling()
+
+        # Multi-model: the startup (snapshotted) pipeline is the first cache entry.
+        self.current_model_name = DEFAULT_MODEL_NAME
+        self._model_cache = {
+            DEFAULT_MODEL_NAME: (self.pipe, self.img2img, self.pipe.vae),
+        }
+
+        _startup_mark("img2img_setup")
+
+        # ----------------------------------------
+        # NMKD Siax upscaler
+        # ----------------------------------------
+
+        upscaler_path = (
+            "/opt/upscalers/"
+            "4x_NMKD-Siax_200k.pth"
+        )
+
+        expected_sha256 = (
+            "560424d9f68625713fc47e9e7289a98a"
+            "abe1d744e1cd6a9ae5a35e9957fd127e"
+        )
+
+        sha = hashlib.sha256()
+
+        with open(upscaler_path, "rb") as f:
+            while True:
+                chunk = f.read(1024 * 1024)
+                if not chunk:
+                    break
+                sha.update(chunk)
+
+        actual = sha.hexdigest()
+
+        _startup_mark("nmkd_checksum")
+
+        if actual != expected_sha256:
+            raise RuntimeError(
+                "NMKD upscaler checksum failed."
+            )
+
+        self.upscaler = (
+            ModelLoader().load_from_file(
+                upscaler_path
+            )
+        )
+
+        if not isinstance(
+            self.upscaler,
+            ImageModelDescriptor,
+        ):
+            raise RuntimeError(
+                "NMKD file is not a supported "
+                "image-to-image upscaler."
+            )
+
+        self.upscale_factor = int(
+            self.upscaler.scale
+        )
+
+        _startup_mark("nmkd_model_load")
+
+        _startup_total = (
+            _startup_time.monotonic()
+            - _startup_started
+        )
+
+        self.startup_timing = {
+            **_startup_parts,
+            "total": _startup_total,
+        }
+
+        print(
+            "JUGGERNAUT_STARTUP_TIMING "
+            f"total={_startup_total:.3f}s "
+            + " ".join(
+                f"{name}={seconds:.3f}s"
+                for name, seconds
+                in _startup_parts.items()
+            ),
+            flush=True,
+        )
+
+        print(
+            "READY: Juggernaut + ADetailer + NMKD"
+        )
+
+
+    @modal.enter(snap=False)
+    def snapshot_runtime_ready(self):
+        """
+        Runs after initial snapshot creation and after snapshot restore.
+        Does not modify model state.
+        """
+        print(
+            "JUGGERNAUT_SNAPSHOT_RUNTIME_READY",
+            flush=True,
+        )
+
+
+    @modal.method()
+    def ready(self):
+        """Returns only after Modal container initialization is complete."""
+        return True
+
+
+    # ========================================================
+    # DETAILER HELPERS
+    # ========================================================
+
+    def expand_box(
+        self,
+        box,
+        image_width,
+        image_height,
+        padding,
+    ):
+
+        x1, y1, x2, y2 = box
+
+        w = x2 - x1
+        h = y2 - y1
+
+        x1 -= w * padding
+        x2 += w * padding
+        y1 -= h * padding
+        y2 += h * padding
+
+        return (
+            max(0, int(x1)),
+            max(0, int(y1)),
+            min(image_width, int(x2)),
+            min(image_height, int(y2)),
+        )
+
+
+    def feather_paste(
+        self,
+        base,
+        enhanced,
+        box,
+    ):
+
+        from PIL import (
+            Image,
+            ImageDraw,
+            ImageFilter,
+        )
+
+        x1, y1, x2, y2 = box
+
+        width = x2 - x1
+        height = y2 - y1
+
+        enhanced = enhanced.resize(
+            (width, height),
+            Image.Resampling.LANCZOS,
+        )
+
+        edge = max(
+            6,
+            min(
+                24,
+                width // 8,
+                height // 8,
+            ),
+        )
+
+        mask = Image.new(
+            "L",
+            (width, height),
+            0,
+        )
+
+        draw = ImageDraw.Draw(mask)
+
+        draw.rectangle(
+            (
+                edge,
+                edge,
+                max(edge, width - edge - 1),
+                max(edge, height - edge - 1),
+            ),
+            fill=255,
+        )
+
+        mask = mask.filter(
+            ImageFilter.GaussianBlur(
+                edge / 2
+            )
+        )
+
+        base.paste(
+            enhanced,
+            (x1, y1),
+            mask,
+        )
+
+        return base
+
+
+    def _set_sampler(self, sampler_name):
+        from diffusers import (
+            DPMSolverMultistepScheduler,
+            EulerDiscreteScheduler,
+            EulerAncestralDiscreteScheduler,
+        )
+
+        name = str(
+            sampler_name or
+            "DPM++ 2M SDE Karras"
+        ).strip()
+
+        valid = {
+            "DPM++ 2M SDE Karras",
+            "DPM++ 2M Karras",
+            "DPM++ 2M SDE",
+            "DPM++ 2M",
+            "Euler",
+            "Euler a",
+        }
+
+        if name not in valid:
+            raise ValueError(
+                f"Unsupported sampler: {name}"
+            )
+
+        base_config = dict(
+            self._scheduler_base_config
+        )
+
+        def make_scheduler():
+
+            if name == "DPM++ 2M SDE Karras":
+                return (
+                    DPMSolverMultistepScheduler.from_config(
+                        base_config,
+                        algorithm_type="sde-dpmsolver++",
+                        use_karras_sigmas=True,
+                    )
+                )
+
+            if name == "DPM++ 2M Karras":
+                return (
+                    DPMSolverMultistepScheduler.from_config(
+                        base_config,
+                        algorithm_type="dpmsolver++",
+                        use_karras_sigmas=True,
+                    )
+                )
+
+            if name == "DPM++ 2M SDE":
+                return (
+                    DPMSolverMultistepScheduler.from_config(
+                        base_config,
+                        algorithm_type="sde-dpmsolver++",
+                        use_karras_sigmas=False,
+                    )
+                )
+
+            if name == "DPM++ 2M":
+                return (
+                    DPMSolverMultistepScheduler.from_config(
+                        base_config,
+                        algorithm_type="dpmsolver++",
+                        use_karras_sigmas=False,
+                    )
+                )
+
+            if name == "Euler":
+                return (
+                    EulerDiscreteScheduler.from_config(
+                        base_config,
+                    )
+                )
+
+            return (
+                EulerAncestralDiscreteScheduler.from_config(
+                    base_config,
+                )
+            )
+
+        self.pipe.scheduler = make_scheduler()
+        self.img2img.scheduler = make_scheduler()
+
+        print(
+            f"JUGGERNAUT_SAMPLER "
+            f"name={name} "
+            f"base={type(self.pipe.scheduler).__name__} "
+            f"detailer={type(self.img2img.scheduler).__name__}",
+            flush=True,
+        )
+
+
+    def _prompt_conditioning_kwargs(
+        self,
+        prompt,
+        negative_prompt,
+        stage="base",
+        return_metadata=False,
+    ):
+        """
+        Preserve native Diffusers conditioning for ordinary
+        short prompts. Use sd_embed only when CLIP length is
+        exceeded or A1111-style weighting syntax is present.
+        """
+
+        prompt = str(prompt or "")
+        negative_prompt = str(
+            negative_prompt or ""
+        )
+
+        tokenizer_1 = self.pipe.tokenizer
+        tokenizer_2 = self.pipe.tokenizer_2
+
+        p1 = len(
+            tokenizer_1.tokenize(prompt)
+        ) + 2
+        p2 = len(
+            tokenizer_2.tokenize(prompt)
+        ) + 2
+
+        n1 = len(
+            tokenizer_1.tokenize(
+                negative_prompt
+            )
+        ) + 2
+        n2 = len(
+            tokenizer_2.tokenize(
+                negative_prompt
+            )
+        ) + 2
+
+        limit_1 = int(
+            tokenizer_1.model_max_length
+        )
+        limit_2 = int(
+            tokenizer_2.model_max_length
+        )
+
+        long_prompt = (
+            p1 > limit_1
+            or p2 > limit_2
+            or n1 > limit_1
+            or n2 > limit_2
+        )
+
+        # In A1111 syntax, parentheses/square brackets
+        # participate in prompt weighting.
+        weighted_syntax = any(
+            ch in (prompt + negative_prompt)
+            for ch in "()[]"
+        )
+
+        positive_weighted_syntax = any(
+            ch in prompt
+            for ch in "()[]"
+        )
+
+        negative_weighted_syntax = any(
+            ch in negative_prompt
+            for ch in "()[]"
+        )
+
+        prompt_meta = {
+            "mode": "native",
+            "positive_tokens_1": int(p1),
+            "positive_tokens_2": int(p2),
+            "negative_tokens_1": int(n1),
+            "negative_tokens_2": int(n2),
+            "limit_1": int(limit_1),
+            "limit_2": int(limit_2),
+            "long_prompt": bool(long_prompt),
+            "weighted_syntax": bool(weighted_syntax),
+            "positive_weighted":
+                bool(positive_weighted_syntax),
+            "negative_weighted":
+                bool(negative_weighted_syntax),
+            "embed_sequence": None,
+            "chunks": 1,
+        }
+
+        if not (
+            long_prompt
+            or weighted_syntax
+        ):
+            print(
+                "JUGGERNAUT_PROMPT_ENCODING "
+                f"stage={stage} "
+                "mode=native "
+                f"positive_tokens={p1}/{p2} "
+                f"negative_tokens={n1}/{n2} "
+                f"limits={limit_1}/{limit_2}",
+                flush=True,
+            )
+
+            result = {
+                "prompt": prompt,
+                "negative_prompt": negative_prompt,
+            }
+
+            if return_metadata:
+                return result, prompt_meta
+
+            return result
+
+        from sd_embed.embedding_funcs import (
+            get_weighted_text_embeddings_sdxl,
+        )
+
+        (
+            prompt_embeds,
+            negative_prompt_embeds,
+            pooled_prompt_embeds,
+            negative_pooled_prompt_embeds,
+        ) = get_weighted_text_embeddings_sdxl(
+            self.pipe,
+            prompt=prompt,
+            neg_prompt=negative_prompt,
+        )
+
+        if (
+            prompt_embeds is None
+            or negative_prompt_embeds is None
+            or pooled_prompt_embeds is None
+            or negative_pooled_prompt_embeds is None
+        ):
+            raise RuntimeError(
+                "sd_embed returned incomplete "
+                "SDXL conditioning"
+            )
+
+        if (
+            prompt_embeds.shape[1]
+            != negative_prompt_embeds.shape[1]
+        ):
+            raise RuntimeError(
+                "Positive/negative embedding "
+                "length mismatch"
+            )
+
+        sequence_length = int(
+            prompt_embeds.shape[1]
+        )
+
+        block_length = min(
+            limit_1,
+            limit_2,
+        )
+
+        chunks = max(
+            1,
+            (
+                sequence_length
+                + block_length
+                - 1
+            ) // block_length,
+        )
+
+        prompt_meta["mode"] = "long_weighted"
+        prompt_meta["embed_sequence"] = sequence_length
+        prompt_meta["chunks"] = chunks
+
+        print(
+            "JUGGERNAUT_PROMPT_ENCODING "
+            f"stage={stage} "
+            "mode=long_weighted "
+            f"positive_tokens={p1}/{p2} "
+            f"negative_tokens={n1}/{n2} "
+            f"embed_sequence={sequence_length} "
+            f"chunks={chunks}",
+            flush=True,
+        )
+
+        result = {
+            "prompt_embeds":
+                prompt_embeds,
+            "negative_prompt_embeds":
+                negative_prompt_embeds,
+            "pooled_prompt_embeds":
+                pooled_prompt_embeds,
+            "negative_pooled_prompt_embeds":
+                negative_pooled_prompt_embeds,
+        }
+
+        if return_metadata:
+            return result, prompt_meta
+
+        return result
+
+
+    def detail_regions(
+        self,
+        image,
+        detector,
+        prompt,
+        negative_prompt,
+        confidence,
+        strength,
+        steps,
+        cfg,
+        seed,
+        padding,
+        max_regions,
+    ):
+
+        import torch
+        from PIL import Image
+
+        prediction = detector.predict(
+            source=image,
+            conf=float(confidence),
+            device="cpu",
+            verbose=False,
+        )[0]
+
+        if prediction.boxes is None:
+            return image
+
+        boxes = (
+            prediction.boxes.xyxy
+            .cpu()
+            .tolist()
+        )
+
+        if not boxes:
+            return image
+
+        boxes = sorted(
+            boxes,
+            key=lambda b:
+                (b[2] - b[0])
+                * (b[3] - b[1]),
+            reverse=True,
+        )[:int(max_regions)]
+
+        result = image.copy()
+
+        for index, raw_box in enumerate(boxes):
+
+            box = self.expand_box(
+                raw_box,
+                result.width,
+                result.height,
+                padding,
+            )
+
+            x1, y1, x2, y2 = box
+
+            crop = result.crop(box)
+
+            if (
+                crop.width < 32
+                or crop.height < 32
+            ):
+                continue
+
+            scale = (
+                640
+                / max(
+                    crop.width,
+                    crop.height,
+                )
+            )
+
+            target_w = int(
+                round(
+                    crop.width
+                    * scale
+                    / 64
+                )
+                * 64
+            )
+
+            target_h = int(
+                round(
+                    crop.height
+                    * scale
+                    / 64
+                )
+                * 64
+            )
+
+            target_w = min(
+                768,
+                max(256, target_w),
+            )
+
+            target_h = min(
+                768,
+                max(256, target_h),
+            )
+
+            init_image = crop.resize(
+                (target_w, target_h),
+                Image.Resampling.LANCZOS,
+            )
+
+            generator = torch.Generator(
+                device="cuda"
+            ).manual_seed(
+                int(seed)
+                + index
+                + 10000
+            )
+
+            prompt_kwargs = (
+                self._prompt_conditioning_kwargs(
+                    prompt,
+                    negative_prompt,
+                    stage="detailer",
+                )
+            )
+
+            enhanced = self.img2img(
+                **prompt_kwargs,
+                image=init_image,
+                strength=float(strength),
+                num_inference_steps=int(steps),
+                guidance_scale=float(cfg),
+                generator=generator,
+            ).images[0]
+
+            result = self.feather_paste(
+                result,
+                enhanced,
+                box,
+            )
+
+        return result
+
+
+
+    # ========================================================
+    # INPAINTING (only-masked crop-and-stitch)
+    # ========================================================
+
+    @modal.method()
+    def inpaint_one_progress(
+        self,
+        image_png,
+        mask_png,
+        prompt,
+        negative_prompt,
+        sampler,
+        steps,
+        cfg,
+        strength,
+        mask_blur,
+        padding,
+        seed,
+        only_masked=True,
+        hires_refine=False,
+        refine_strength=0.25,
+        refine_steps=12,
+        model_name=DEFAULT_MODEL_NAME,
+        target_side=1024,
+    ):
+        """Re-paint only the white area of `mask_png` inside `image_png`.
+
+        The masked region (+padding) is cropped, scaled so its long side is
+        ~target_side (so small areas get full model resolution), inpainted
+        with the active model's components, scaled back and composited with
+        a feathered mask so the rest of the image stays pixel-identical.
+        """
+
+        import gc
+        import io
+        import torch
+        from PIL import Image, ImageFilter
+        from diffusers import StableDiffusionXLInpaintPipeline
+
+        try:
+            self._ensure_model(model_name)
+            self._set_sampler(sampler)
+            yield ("progress", 2, "Preparing inpaint", None)
+
+            image = Image.open(io.BytesIO(image_png)).convert("RGB")
+            mask = Image.open(io.BytesIO(mask_png)).convert("L")
+            if mask.size != image.size:
+                mask = mask.resize(image.size, Image.Resampling.NEAREST)
+            mask = mask.point(lambda v: 255 if v > 127 else 0)
+            bbox = mask.getbbox()
+            if bbox is None:
+                raise ValueError(
+                    "Mask is empty - paint the area you want to change."
+                )
+
+            W, H = image.size
+            pad = max(0, int(padding))
+            if bool(only_masked):
+                x0, y0, x1, y1 = bbox
+                x0 = max(0, x0 - pad)
+                y0 = max(0, y0 - pad)
+                x1 = min(W, x1 + pad)
+                y1 = min(H, y1 + pad)
+            else:
+                x0, y0, x1, y1 = 0, 0, W, H
+            cw, ch = x1 - x0, y1 - y0
+
+            scale = float(target_side) / float(max(cw, ch))
+            scale = min(max(scale, 0.5), 3.0)
+            ww = max(64, int(round(cw * scale / 8)) * 8)
+            wh = max(64, int(round(ch * scale / 8)) * 8)
+
+            crop_img = image.crop((x0, y0, x1, y1)).resize(
+                (ww, wh), Image.Resampling.LANCZOS
+            )
+            crop_mask = mask.crop((x0, y0, x1, y1)).resize(
+                (ww, wh), Image.Resampling.NEAREST
+            )
+
+            blur = max(0.0, float(mask_blur)) * scale
+            if blur > 0:
+                grow = int(round(blur)) * 2 + 1
+                pipe_mask = crop_mask.filter(ImageFilter.MaxFilter(size=grow))
+                soft_mask = pipe_mask.filter(ImageFilter.GaussianBlur(blur))
+            else:
+                pipe_mask = crop_mask
+                soft_mask = crop_mask
+
+            inpaint = StableDiffusionXLInpaintPipeline(**self.pipe.components)
+            inpaint.scheduler = self.pipe.scheduler
+            inpaint.enable_vae_tiling()
+            inpaint.set_progress_bar_config(disable=True)
+
+            generator = torch.Generator(device="cuda").manual_seed(int(seed))
+            prompt_kwargs = self._prompt_conditioning_kwargs(
+                prompt,
+                negative_prompt,
+                stage="inpaint",
+            )
+            strength_f = min(max(float(strength), 0.05), 1.0)
+
+            yield (
+                "progress",
+                10,
+                f"Inpainting {ww}x{wh} - strength {strength_f:.2f}",
+                None,
+            )
+            with torch.inference_mode():
+                out = inpaint(
+                    **prompt_kwargs,
+                    image=crop_img,
+                    mask_image=pipe_mask,
+                    strength=strength_f,
+                    num_inference_steps=int(steps),
+                    guidance_scale=float(cfg),
+                    width=ww,
+                    height=wh,
+                    generator=generator,
+                ).images[0]
+            yield ("progress", 80, "Inpaint complete", None)
+
+            if bool(hires_refine):
+                yield (
+                    "progress",
+                    83,
+                    f"Refine {float(refine_strength):.2f}",
+                    None,
+                )
+                out = self.hires_refine(
+                    out,
+                    prompt,
+                    negative_prompt,
+                    refine_strength,
+                    refine_steps,
+                    cfg,
+                    seed,
+                )
+
+            yield ("progress", 94, "Compositing", None)
+            out_back = out.resize((cw, ch), Image.Resampling.LANCZOS)
+            soft_back = soft_mask.resize((cw, ch), Image.Resampling.LANCZOS)
+            region = image.crop((x0, y0, x1, y1))
+            merged = Image.composite(out_back, region, soft_back)
+            result = image.copy()
+            result.paste(merged, (x0, y0))
+
+            buffer = io.BytesIO()
+            result.save(buffer, format="PNG", compress_level=1)
+
+            del inpaint, out, out_back, merged
+            gc.collect()
+            torch.cuda.empty_cache()
+
+            print(
+                "JUGGERNAUT_INPAINT "
+                f"model={model_name} crop={cw}x{ch} work={ww}x{wh} "
+                f"strength={strength_f:.2f} blur={mask_blur} pad={pad} "
+                f"steps={int(steps)} cfg={float(cfg):g}",
+                flush=True,
+            )
+            yield (
+                "done",
+                100,
+                "Complete",
+                (buffer.getvalue(), int(seed), result.size[0], result.size[1], ww, wh),
+            )
+        except Exception as exc:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            yield ("error", 0, str(exc), None)
+
+    # ========================================================
+    # MODEL SELECTION (on-demand load, small VRAM cache)
+    # ========================================================
+
+    def _ensure_model(self, model_name):
+        """Make `model_name` the active pipeline; load it from the Volume
+        on first use. Keeps 1 pipeline resident on 24 GB GPUs, 2 on >= 40 GB."""
+
+        import gc
+        import os
+        import time
+        import torch
+
+        from diffusers import (
+            StableDiffusionXLPipeline,
+            StableDiffusionXLImg2ImgPipeline,
+            DPMSolverMultistepScheduler,
+        )
+
+        name = str(model_name or DEFAULT_MODEL_NAME).strip()
+        if name not in MODEL_REGISTRY:
+            raise ValueError(f"Unknown model: {name}")
+
+        if not hasattr(self, "_model_cache"):
+            self.current_model_name = DEFAULT_MODEL_NAME
+            self._model_cache = {
+                DEFAULT_MODEL_NAME: (self.pipe, self.img2img, self.pipe.vae),
+            }
+
+        if name == self.current_model_name and name in self._model_cache:
+            return
+
+        if name not in self._model_cache:
+            ckpt = MODEL_REGISTRY[name]
+            if not os.path.isfile(ckpt):
+                raise FileNotFoundError(
+                    f"Checkpoint not found on volume: {ckpt}"
+                )
+
+            total_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+            max_resident = 2 if total_gb >= 40 else 1
+            while len(self._model_cache) >= max_resident:
+                evict = next(iter(self._model_cache))
+                pipe_e, img_e, _vae_e = self._model_cache.pop(evict)
+                del pipe_e, img_e, _vae_e
+                gc.collect()
+                torch.cuda.empty_cache()
+                print(f"JUGGERNAUT_MODEL evicted={evict}", flush=True)
+
+            started = time.monotonic()
+            pipe = StableDiffusionXLPipeline.from_single_file(
+                ckpt,
+                config="stabilityai/stable-diffusion-xl-base-1.0",
+                torch_dtype=torch.float16,
+                use_safetensors=True,
+            ).to("cuda")
+            pipe.text_encoder.to(device="cuda", dtype=torch.float16)
+            pipe.text_encoder_2.to(device="cuda", dtype=torch.float16)
+            pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+                self._scheduler_base_config,
+                algorithm_type="sde-dpmsolver++",
+                use_karras_sigmas=True,
+            )
+            pipe.enable_vae_tiling()
+
+            img2img = StableDiffusionXLImg2ImgPipeline(**pipe.components)
+            img2img.scheduler = DPMSolverMultistepScheduler.from_config(
+                self._scheduler_base_config,
+                algorithm_type="sde-dpmsolver++",
+                use_karras_sigmas=True,
+            )
+            img2img.enable_vae_tiling()
+
+            self._model_cache[name] = (pipe, img2img, pipe.vae)
+            print(
+                f"JUGGERNAUT_MODEL loaded={name} "
+                f"seconds={time.monotonic() - started:.1f}",
+                flush=True,
+            )
+
+        entry = self._model_cache.pop(name)
+        self._model_cache[name] = entry  # LRU: most recent last
+        self.pipe, self.img2img, self.vae_original = entry
+        self.current_model_name = name
+        print(f"JUGGERNAUT_MODEL active={name}", flush=True)
+
+    # ========================================================
+    # VAE SELECTION
+    # ========================================================
+
+    def _select_vae(self, use_fixed):
+        """Point both pipelines at the fixed or the original VAE."""
+
+        target = (
+            self.vae_fixed
+            if (use_fixed and getattr(self, "vae_fixed", None) is not None)
+            else getattr(self, "vae_original", self.pipe.vae)
+        )
+        if self.pipe.vae is not target:
+            self.pipe.vae = target
+            self.img2img.vae = target
+            print(
+                "JUGGERNAUT_VAE "
+                f"{'fp16-fix' if target is self.vae_fixed else 'checkpoint'}",
+                flush=True,
+            )
+
+    # ========================================================
+    # HIRES REFINE (img2img texture pass after upscale)
+    # ========================================================
+
+    def hires_refine(
+        self,
+        image,
+        prompt,
+        negative_prompt,
+        strength,
+        refine_steps,
+        cfg,
+        seed,
+    ):
+        """Re-render fine detail at the upscaled resolution.
+
+        The upscaler only enlarges pixels; this pass lets the diffusion
+        model paint real skin/hair/fabric texture at the new size.
+        `refine_steps` is the number of *actual* denoising steps, so the
+        scheduler step count is scaled by 1/strength.
+        """
+
+        import gc
+        import math
+        import torch
+
+        strength = min(max(float(strength), 0.05), 0.75)
+        refine_steps = max(int(refine_steps), 4)
+        scheduler_steps = int(
+            math.ceil(refine_steps / strength)
+        )
+
+        width, height = image.size
+        work_w = (width // 8) * 8
+        work_h = (height // 8) * 8
+        work = image
+        if (work_w, work_h) != (width, height):
+            work = image.resize((work_w, work_h))
+
+        generator = torch.Generator(
+            device="cuda"
+        ).manual_seed(int(seed) + 777)
+
+        prompt_kwargs = self._prompt_conditioning_kwargs(
+            prompt,
+            negative_prompt,
+            stage="refine",
+        )
+
+        with torch.inference_mode():
+            refined = self.img2img(
+                **prompt_kwargs,
+                image=work,
+                strength=strength,
+                num_inference_steps=scheduler_steps,
+                guidance_scale=float(cfg),
+                generator=generator,
+            ).images[0]
+
+        if refined.size != image.size:
+            refined = refined.resize(image.size)
+
+        del work
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        print(
+            "JUGGERNAUT_REFINE "
+            f"size={image.size[0]}x{image.size[1]} "
+            f"strength={strength:.2f} "
+            f"steps={refine_steps} "
+            f"scheduler_steps={scheduler_steps}",
+            flush=True,
+        )
+        return refined
+
+    # ========================================================
+    # NMKD CUSTOM UPSCALE
+    # ========================================================
+
+    def nmkd_upscale(self, image, target_scale):
+
+        import gc
+        import numpy as np
+        import torch
+
+        from PIL import Image
+
+        target_scale = float(target_scale)
+
+        if target_scale <= 1.0:
+            return image
+
+        if target_scale > 4.0:
+            raise ValueError(
+                "Upscale must be between 1.0x and 4.0x."
+            )
+
+        self.upscaler.cuda().eval()
+
+        model_scale = self.upscale_factor
+
+        tile_size = 192
+        padding = 16
+
+        width, height = image.size
+
+        full_4x = Image.new(
+            "RGB",
+            (
+                width * model_scale,
+                height * model_scale,
+            ),
+        )
+
+        try:
+
+            with torch.inference_mode():
+
+                for y in range(
+                    0,
+                    height,
+                    tile_size,
+                ):
+
+                    for x in range(
+                        0,
+                        width,
+                        tile_size,
+                    ):
+
+                        core_x2 = min(
+                            x + tile_size,
+                            width,
+                        )
+
+                        core_y2 = min(
+                            y + tile_size,
+                            height,
+                        )
+
+                        x0 = max(
+                            0,
+                            x - padding,
+                        )
+
+                        y0 = max(
+                            0,
+                            y - padding,
+                        )
+
+                        x1 = min(
+                            width,
+                            core_x2 + padding,
+                        )
+
+                        y1 = min(
+                            height,
+                            core_y2 + padding,
+                        )
+
+                        patch = image.crop(
+                            (x0, y0, x1, y1)
+                        ).convert("RGB")
+
+                        array = (
+                            np.asarray(patch)
+                            .astype(np.float32)
+                            / 255.0
+                        )
+
+                        tensor = (
+                            torch.from_numpy(array)
+                            .permute(2, 0, 1)
+                            .unsqueeze(0)
+                            .to("cuda")
+                        )
+
+                        prediction = (
+                            self.upscaler(tensor)
+                            .clamp(0, 1)[0]
+                        )
+
+                        prediction = (
+                            prediction
+                            .permute(1, 2, 0)
+                            .float()
+                            .cpu()
+                            .numpy()
+                        )
+
+                        pred_image = (
+                            Image.fromarray(
+                                np.clip(
+                                    np.rint(
+                                        prediction * 255.0
+                                    ),
+                                    0,
+                                    255,
+                                ).astype(np.uint8)
+                            )
+                        )
+
+                        left = (
+                            x - x0
+                        ) * model_scale
+
+                        top = (
+                            y - y0
+                        ) * model_scale
+
+                        right = (
+                            left
+                            + (core_x2 - x)
+                            * model_scale
+                        )
+
+                        bottom = (
+                            top
+                            + (core_y2 - y)
+                            * model_scale
+                        )
+
+                        core = pred_image.crop(
+                            (
+                                left,
+                                top,
+                                right,
+                                bottom,
+                            )
+                        )
+
+                        full_4x.paste(
+                            core,
+                            (
+                                x * model_scale,
+                                y * model_scale,
+                            ),
+                        )
+
+                        del (
+                            patch,
+                            array,
+                            tensor,
+                            prediction,
+                            pred_image,
+                            core,
+                        )
+
+        finally:
+
+            self.upscaler.cpu()
+
+            gc.collect()
+            torch.cuda.empty_cache()
+
+        final_width = max(
+            1,
+            int(round(width * target_scale)),
+        )
+
+        final_height = max(
+            1,
+            int(round(height * target_scale)),
+        )
+
+        if abs(target_scale - 4.0) < 0.0001:
+
+            result = full_4x
+
+        else:
+
+            result = full_4x.resize(
+                (
+                    final_width,
+                    final_height,
+                ),
+                Image.Resampling.LANCZOS,
+            )
+
+            del full_4x
+
+        return result
+
+
+    # ========================================================
+    # GENERATE ONE IMAGE
+    # ========================================================
+
+    @modal.method()
+    def generate_one(
+        self,
+        prompt,
+        negative_prompt,
+        mode,
+        requested_width,
+        requested_height,
+        main_steps,
+        cfg,
+        upscale_factor,
+        detail_steps,
+        seed,
+        face_detailer,
+        face_prompt,
+        face_confidence,
+        hand_detailer,
+        hand_prompt,
+        hand_confidence,
+        detail_strength,
+    ):
+
+        import gc
+        import io
+        import torch
+
+        from PIL import Image
+
+        requested_width = int(requested_width)
+        requested_height = int(requested_height)
+
+        main_steps = int(main_steps)
+        detail_steps = int(detail_steps)
+
+        cfg = float(cfg)
+        upscale_factor = float(upscale_factor)
+
+        # SDXL latent dimensions must be divisible by 8.
+        # User's requested dimensions are restored afterwards.
+        internal_width = (
+            (requested_width + 7) // 8
+        ) * 8
+
+        internal_height = (
+            (requested_height + 7) // 8
+        ) * 8
+
+        generator = torch.Generator(
+            device="cuda"
+        ).manual_seed(
+            int(seed)
+        )
+
+        # ----------------------------------------
+        # Base SDXL generation
+        # ----------------------------------------
+
+        prompt_kwargs = (
+            self._prompt_conditioning_kwargs(
+                prompt,
+                negative_prompt,
+                stage="base",
+            )
+        )
+
+        image = self.pipe(
+            **prompt_kwargs,
+            width=internal_width,
+            height=internal_height,
+            num_inference_steps=main_steps,
+            guidance_scale=cfg,
+            generator=generator,
+        ).images[0]
+
+        # ----------------------------------------
+        # Face Detailer
+        # ----------------------------------------
+
+        if face_detailer:
+
+            actual_face_prompt = (
+                face_prompt.strip()
+                if face_prompt.strip()
+                else prompt
+            )
+
+            image = self.detail_regions(
+                image=image,
+                detector=self.face_detector,
+                prompt=actual_face_prompt,
+                negative_prompt=negative_prompt,
+                confidence=face_confidence,
+                strength=detail_strength,
+                steps=detail_steps,
+                cfg=cfg,
+                seed=seed,
+                padding=0.38,
+                max_regions=3,
+            )
+
+        # ----------------------------------------
+        # Hand Detailer
+        # ----------------------------------------
+
+        if hand_detailer:
+
+            actual_hand_prompt = (
+                hand_prompt.strip()
+                if hand_prompt.strip()
+                else (
+                    "realistic human hands, "
+                    "five natural fingers, "
+                    "correct hand anatomy, "
+                    "natural skin texture"
+                )
+            )
+
+            image = self.detail_regions(
+                image=image,
+                detector=self.hand_detector,
+                prompt=actual_hand_prompt,
+                negative_prompt=negative_prompt,
+                confidence=hand_confidence,
+                strength=detail_strength,
+                steps=detail_steps,
+                cfg=cfg,
+                seed=int(seed) + 50000,
+                padding=0.45,
+                max_regions=4,
+            )
+
+        # ----------------------------------------
+        # Restore exact requested resolution
+        # ----------------------------------------
+
+        if image.size != (
+            requested_width,
+            requested_height,
+        ):
+
+            image = image.resize(
+                (
+                    requested_width,
+                    requested_height,
+                ),
+                Image.Resampling.LANCZOS,
+            )
+
+        # ----------------------------------------
+        # User-selected upscale
+        # ----------------------------------------
+
+        if upscale_factor > 1.0:
+
+            image = self.nmkd_upscale(
+                image,
+                upscale_factor,
+            )
+
+        # ----------------------------------------
+        # PNG only in memory
+        # ----------------------------------------
+
+        buffer = io.BytesIO()
+
+        image.save(
+            buffer,
+            format="PNG",
+            compress_level=1,
+        )
+
+        final_width, final_height = image.size
+
+        del image
+
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        return (
+            buffer.getvalue(),
+            int(seed),
+            final_width,
+            final_height,
+            internal_width,
+            internal_height,
+        )
+
+
+
+    # ========================================================
+    # GENERATE ONE IMAGE WITH LIVE PROGRESS
+    # ========================================================
+
+    @modal.method()
+    def generate_one_progress(
+        self,
+        prompt,
+        negative_prompt,
+        mode,
+        sampler,
+        requested_width,
+        requested_height,
+        main_steps,
+        cfg,
+        upscale_factor,
+        detail_steps,
+        seed,
+        face_detailer,
+        face_prompt,
+        face_confidence,
+        hand_detailer,
+        hand_prompt,
+        hand_confidence,
+        detail_strength,
+        hires_refine=False,
+        refine_strength=0.30,
+        refine_steps=12,
+        use_fixed_vae=False,
+        model_name=DEFAULT_MODEL_NAME,
+    ):
+
+        self._ensure_model(model_name)
+        self._set_sampler(sampler)
+        self._select_vae(bool(use_fixed_vae))
+
+        import gc
+        import io
+        import queue
+        import threading
+        import torch
+
+        from PIL import Image
+
+        events = queue.Queue()
+
+        requested_width = int(requested_width)
+        requested_height = int(requested_height)
+
+        main_steps = int(main_steps)
+        detail_steps = int(detail_steps)
+
+        cfg = float(cfg)
+        upscale_factor = float(upscale_factor)
+
+        internal_width = (
+            (requested_width + 7) // 8
+        ) * 8
+
+        internal_height = (
+            (requested_height + 7) // 8
+        ) * 8
+
+
+        def run_generation():
+
+            try:
+
+                events.put(
+                    (
+                        "progress",
+                        1,
+                        "Preparing GPU",
+                        None,
+                    )
+                )
+
+                generator = torch.Generator(
+                    device="cuda"
+                ).manual_seed(int(seed))
+
+
+                # --------------------------------------------
+                # Real SDXL denoising-step progress
+                # --------------------------------------------
+
+                def diffusion_callback(
+                    pipeline,
+                    step_index,
+                    timestep,
+                    callback_kwargs,
+                ):
+
+                    fraction = (
+                        (step_index + 1)
+                        / max(main_steps, 1)
+                    )
+
+                    percent = int(
+                        2 + fraction * 78
+                    )
+
+                    percent = min(
+                        percent,
+                        80,
+                    )
+
+                    events.put(
+                        (
+                            "progress",
+                            percent,
+                            (
+                                f"Diffusion "
+                                f"{step_index + 1}/"
+                                f"{main_steps}"
+                            ),
+                            None,
+                        )
+                    )
+
+                    return callback_kwargs
+
+
+                (
+                    prompt_kwargs,
+                    prompt_meta,
+                ) = self._prompt_conditioning_kwargs(
+                    prompt,
+                    negative_prompt,
+                    stage="base_progress",
+                    return_metadata=True,
+                )
+
+                events.put(
+                    (
+                        "prompt_meta",
+                        1,
+                        "Prompt analyzed",
+                        prompt_meta,
+                    )
+                )
+
+                image = self.pipe(
+                    **prompt_kwargs,
+                    width=internal_width,
+                    height=internal_height,
+                    num_inference_steps=main_steps,
+                    guidance_scale=cfg,
+                    generator=generator,
+                    callback_on_step_end=diffusion_callback,
+                ).images[0]
+
+
+                # --------------------------------------------
+                # Face Detailer
+                # --------------------------------------------
+
+                if face_detailer:
+
+                    events.put(
+                        (
+                            "progress",
+                            82,
+                            "Face Detailer",
+                            None,
+                        )
+                    )
+
+                    actual_face_prompt = (
+                        face_prompt.strip()
+                        if face_prompt.strip()
+                        else prompt
+                    )
+
+                    image = self.detail_regions(
+                        image=image,
+                        detector=self.face_detector,
+                        prompt=actual_face_prompt,
+                        negative_prompt=negative_prompt,
+                        confidence=face_confidence,
+                        strength=detail_strength,
+                        steps=detail_steps,
+                        cfg=cfg,
+                        seed=seed,
+                        padding=0.38,
+                        max_regions=3,
+                    )
+
+                    events.put(
+                        (
+                            "progress",
+                            88,
+                            "Face Detailer complete",
+                            None,
+                        )
+                    )
+
+
+                # --------------------------------------------
+                # Hand Detailer
+                # --------------------------------------------
+
+                if hand_detailer:
+
+                    events.put(
+                        (
+                            "progress",
+                            89,
+                            "Hand Detailer",
+                            None,
+                        )
+                    )
+
+                    actual_hand_prompt = (
+                        hand_prompt.strip()
+                        if hand_prompt.strip()
+                        else (
+                            "realistic human hands, "
+                            "five natural fingers, "
+                            "correct hand anatomy, "
+                            "natural skin texture"
+                        )
+                    )
+
+                    image = self.detail_regions(
+                        image=image,
+                        detector=self.hand_detector,
+                        prompt=actual_hand_prompt,
+                        negative_prompt=negative_prompt,
+                        confidence=hand_confidence,
+                        strength=detail_strength,
+                        steps=detail_steps,
+                        cfg=cfg,
+                        seed=int(seed) + 50000,
+                        padding=0.45,
+                        max_regions=4,
+                    )
+
+                    events.put(
+                        (
+                            "progress",
+                            94,
+                            "Hand Detailer complete",
+                            None,
+                        )
+                    )
+
+
+                # --------------------------------------------
+                # Exact requested base resolution
+                # --------------------------------------------
+
+                if image.size != (
+                    requested_width,
+                    requested_height,
+                ):
+
+                    image = image.resize(
+                        (
+                            requested_width,
+                            requested_height,
+                        ),
+                        Image.Resampling.LANCZOS,
+                    )
+
+
+                # --------------------------------------------
+                # Custom NMKD upscale
+                # --------------------------------------------
+
+                if upscale_factor > 1.0:
+
+                    events.put(
+                        (
+                            "progress",
+                            95,
+                            (
+                                f"Upscaling "
+                                f"{upscale_factor:g}x"
+                            ),
+                            None,
+                        )
+                    )
+
+                    image = self.nmkd_upscale(
+                        image,
+                        upscale_factor,
+                    )
+
+                    events.put(
+                        (
+                            "progress",
+                            98,
+                            "Upscale complete",
+                            None,
+                        )
+                    )
+                # --------------------------------------------
+                # Optional Hires Refine pass
+                # --------------------------------------------
+                if bool(hires_refine):
+                    events.put(
+                        (
+                            "progress",
+                            98,
+                            (
+                                "Hires refine "
+                                f"{float(refine_strength):.2f}"
+                            ),
+                            None,
+                        )
+                    )
+                    image = self.hires_refine(
+                        image,
+                        prompt,
+                        negative_prompt,
+                        refine_strength,
+                        refine_steps,
+                        cfg,
+                        seed,
+                    )
+                events.put(
+                    (
+                        "progress",
+                        99,
+                        "Preparing PNG",
+                        None,
+                    )
+                )
+
+                buffer = io.BytesIO()
+
+                image.save(
+                    buffer,
+                    format="PNG",
+                    compress_level=1,
+                )
+
+                final_width, final_height = image.size
+
+                payload = (
+                    buffer.getvalue(),
+                    int(seed),
+                    final_width,
+                    final_height,
+                    internal_width,
+                    internal_height,
+                )
+
+                del image
+
+                gc.collect()
+                torch.cuda.empty_cache()
+
+                events.put(
+                    (
+                        "done",
+                        100,
+                        "Complete",
+                        payload,
+                    )
+                )
+
+            except Exception as exc:
+
+                events.put(
+                    (
+                        "error",
+                        0,
+                        str(exc),
+                        None,
+                    )
+                )
+
+
+        thread = threading.Thread(
+            target=run_generation,
+            daemon=True,
+        )
+
+        thread.start()
+
+
+        while True:
+
+            event = events.get()
+
+            yield event
+
+            if event[0] in (
+                "done",
+                "error",
+            ):
+                break
+
+
+
+# ============================================================
+# WEB UI
+# ============================================================
+
+@app.function(
+    image=web_image,
+    cpu=0.5,
+    memory=1024,
+    min_containers=0,
+    max_containers=1,
+    scaledown_window=120,
+    timeout=3600,
+)
+@modal.concurrent(max_inputs=20)
+@modal.asgi_app()
+def web():
+
+    import base64
+    import io
+    import random
+    import secrets
+
+    import gradio as gr
+
+    from PIL import Image
+
+    from fastapi import (
+        FastAPI,
+        Request,
+    )
+
+    from fastapi.responses import Response
+
+    worker = Model()
+    translator = BengaliTranslator()
+
+    GPU_OPTIONS = {
+        "L4 | 24 GB | $0.80/h": "L4",
+        "A10 | 24 GB | $1.10/h": "A10",
+        "L40S | 48 GB | $1.95/h": "L40S",
+        "A100 40 GB | $2.10/h": "A100-40GB",
+        "A100 80 GB | $2.50/h": "A100-80GB",
+        "RTX PRO 6000 | 96 GB | $3.03/h": "RTX-PRO-6000",
+        "H100 SXM5 | 80 GB | $3.95/h": "H100",
+        "H200 SXM | 141 GB | $4.54/h": "H200",
+        "B200 | 192 GB | $6.25/h": "B200",
+        "T4 | 16 GB | $0.59/h | low VRAM": "T4",
+    }
+
+
+    # ========================================================
+    # STREAM GENERATION
+    # ========================================================
+
+    def progress_html(
+        current_image,
+        total_images,
+        percent,
+        stage,
+        prompt_status="",
+    ):
+
+        percent = max(
+            0,
+            min(100, int(percent)),
+        )
+
+        overall = (
+            (
+                (current_image - 1)
+                + percent / 100.0
+            )
+            / total_images
+            * 100.0
+        )
+
+        prompt_status_html = ""
+
+        if prompt_status:
+            prompt_status_html = (
+                '<div style="font-size:13px;'
+                'font-weight:500;'
+                'margin:2px 0 7px 0;'
+                'padding:6px 8px;'
+                'border:1px solid var(--border-color-primary);'
+                'border-radius:6px;">'
+                f'{prompt_status}'
+                '</div>'
+            )
+
+        return f"""
+        {prompt_status_html}
+
+        <div style="font-size:16px;font-weight:600;
+                    margin:8px 0 5px 0;">
+            Image {current_image}/{total_images}
+            — {percent}%
+            &nbsp; • &nbsp; {stage}
+        </div>
+
+        <progress
+            value="{percent}"
+            max="100"
+            style="width:100%;height:20px;">
+        </progress>
+
+        <div style="font-size:13px;margin-top:4px;">
+            Overall: {overall:.0f}%
+        </div>
+        """
+
+
+    _originals_by_session = {}
+
+
+    # ----------------------------------------------------
+    # INPAINT (shares translator, realism preset, gallery)
+    # ----------------------------------------------------
+
+    INPAINT_REALISM_POS = (
+        "RAW photo, natural skin texture with visible pores, "
+        "realistic lighting, subtle film grain, shot on a full-frame camera, "
+        "sharp focus, no retouching"
+    )
+    INPAINT_REALISM_NEG = (
+        "cgi, 3d render, cartoon, illustration, painting, anime, "
+        "plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, "
+        "doll-like, blurry, lowres, watermark, text"
+    )
+    INPAINT_GEMINI_HINT = (
+        "This prompt describes ONLY the masked region of an existing photo "
+        "that will be repainted (inpainting). Translate and describe the "
+        "new content of that region concretely (subject, colour, material, "
+        "lighting matching a real photo). Do NOT add generic quality tags."
+    )
+
+    def _dedupe_phrases_web(text):
+        seen = set()
+        kept = []
+        for part in (text or "").split(","):
+            phrase = " ".join(part.split())
+            key = phrase.lower().strip(" .")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            kept.append(phrase)
+        return ", ".join(kept)
+
+    def _mask_from_editor(editor_value):
+        """ImageEditor value -> (background RGB, mask L) or raises gr.Error."""
+        from PIL import ImageChops
+
+        if not isinstance(editor_value, dict):
+            raise gr.Error("Add an image to Inpaint first (upload one, or send a gallery image).")
+        background = editor_value.get("background")
+        if background is None:
+            raise gr.Error("Add an image to Inpaint first (upload one, or send a gallery image).")
+        background = background.convert("RGB")
+        mask = Image.new("L", background.size, 0)
+        layer_count = 0
+        for layer in editor_value.get("layers") or []:
+            if layer is None:
+                continue
+            layer_count += 1
+            layer = layer.convert("RGBA")
+            if layer.size != background.size:
+                layer = layer.resize(background.size, Image.Resampling.NEAREST)
+            alpha = layer.split()[-1]
+            mask = ImageChops.lighter(mask, alpha)
+        mask = mask.point(lambda v: 255 if v > 32 else 0)
+
+        # Fallback: some clients deliver strokes only in the composite.
+        # Anything painted differs from the background -> mask.
+        composite = editor_value.get("composite")
+        if mask.getbbox() is None and composite is not None:
+            composite = composite.convert("RGB")
+            if composite.size != background.size:
+                composite = composite.resize(background.size, Image.Resampling.NEAREST)
+            diff = ImageChops.difference(composite, background).convert("L")
+            mask = diff.point(lambda v: 255 if v > 24 else 0)
+            print(
+                "JUGGERNAUT_INPAINT mask from composite diff "
+                f"(layers={layer_count}) bbox={mask.getbbox()}",
+                flush=True,
+            )
+        else:
+            print(
+                f"JUGGERNAUT_INPAINT mask from layers={layer_count} bbox={mask.getbbox()}",
+                flush=True,
+            )
+        if mask.getbbox() is None:
+            raise gr.Error("Paint the area you want to change with the brush first.")
+        return background, mask
+
+    INPAINT_EDITOR_MAX_SIDE = 1536
+
+    def _shrink_for_editor(img):
+        img = img.convert("RGB")
+        if max(img.size) > INPAINT_EDITOR_MAX_SIDE:
+            img = img.copy()
+            img.thumbnail(
+                (INPAINT_EDITOR_MAX_SIDE, INPAINT_EDITOR_MAX_SIDE),
+                Image.Resampling.LANCZOS,
+            )
+        return img
+
+    def shrink_editor_value(editor_value):
+        """On upload/paste: downscale huge phone photos so the canvas stays
+        light and the later submit payload (image + mask layers) is small."""
+        if not isinstance(editor_value, dict) or editor_value.get("background") is None:
+            return gr.skip()
+        bg = editor_value["background"]
+        if max(bg.size) <= INPAINT_EDITOR_MAX_SIDE:
+            return gr.skip()
+        small = _shrink_for_editor(bg)
+        print(f"JUGGERNAUT_INPAINT editor image shrunk {bg.size} -> {small.size}", flush=True)
+        return {"background": small, "layers": [], "composite": small}
+
+    def send_original_to_inpaint(file_value):
+        path = None
+        if isinstance(file_value, str):
+            path = file_value
+        elif isinstance(file_value, dict):
+            path = file_value.get("path") or file_value.get("name")
+        elif file_value is not None:
+            path = getattr(file_value, "name", None) or getattr(file_value, "path", None)
+        if not path:
+            raise gr.Error("Select an image in the gallery above first.")
+        img = _shrink_for_editor(Image.open(path))
+        return {"background": img, "layers": [], "composite": img}
+
+    def inpaint_stream(
+        editor_value,
+        inpaint_prompt,
+        inpaint_negative,
+        inpaint_strength,
+        inpaint_blur,
+        inpaint_padding,
+        inpaint_steps,
+        inpaint_cfg,
+        inpaint_seed,
+        inpaint_count,
+        inpaint_refine,
+        inpaint_refine_strength,
+        gpu_choice,
+        sampler,
+        auto_translate,
+        realism_preset,
+        model_choice,
+        request: gr.Request,
+    ):
+        import os as _ip_os
+        import re as _ip_re
+        import time as _ip_time
+
+        started = _ip_time.monotonic()
+
+        def _out(g, i, p, result=None):
+            # main gallery, settings text, main progress, local progress, local result
+            return (g, i, p, p)
+
+        background, mask = _mask_from_editor(editor_value)
+
+        if not (inpaint_prompt or "").strip():
+            raise gr.Error("Please enter an Inpaint Prompt.")
+        if gpu_choice not in GPU_OPTIONS:
+            raise gr.Error("Invalid GPU selection.")
+
+        count = int(inpaint_count or 1)
+        base_seed = int(inpaint_seed if inpaint_seed is not None else -1)
+        if base_seed < 0:
+            base_seed = random.randint(0, 2_000_000_000)
+
+        # ---- translation (same engine as txt2img) ----
+        def _has_bn(text):
+            return any("ঀ" <= ch <= "৿" for ch in (text or ""))
+
+        eff_prompt = (inpaint_prompt or "").strip()
+        eff_negative = (inpaint_negative or "").strip()
+        info = ""
+        translator_engine = ""
+        if bool(auto_translate) and (_has_bn(eff_prompt) or _has_bn(eff_negative)):
+            yield _out(
+                gr.skip(),
+                "Translating Bangla prompt...",
+                progress_html(1, count, 0, "Bangla → English"),
+            )
+            _tr = translator.translate_fields.remote(
+                eff_prompt,
+                eff_negative,
+                "",
+                "",
+                style_hint=(INPAINT_GEMINI_HINT if realism_preset else ""),
+            )
+            eff_prompt, eff_negative, _f, _h = _tr[:4]
+            translator_engine = _tr[4] if len(_tr) > 4 else "unknown"
+
+        if bool(realism_preset):
+            eff_prompt = eff_prompt.rstrip(" .,;")
+            eff_negative = eff_negative.rstrip(" .,;")
+            if INPAINT_REALISM_POS.split(",")[0] not in eff_prompt:
+                eff_prompt = f"{eff_prompt}, {INPAINT_REALISM_POS}" if eff_prompt else INPAINT_REALISM_POS
+            if "plastic skin" not in eff_negative:
+                eff_negative = f"{eff_negative}, {INPAINT_REALISM_NEG}" if eff_negative else INPAINT_REALISM_NEG
+            eff_prompt = _dedupe_phrases_web(eff_prompt)
+            eff_negative = _dedupe_phrases_web(eff_negative)
+
+        info = (
+            "Inpaint Prompt Used:\n"
+            f"{eff_prompt}"
+            + (f"\n\nInpaint Negative Prompt:\n{eff_negative}" if eff_negative else "")
+            + (f"\n\nTranslator: {translator_engine}" if translator_engine else "")
+        )
+        yield _out(gr.skip(), info, progress_html(1, count, 0, "Preparing"))
+
+        # ---- encode inputs once ----
+        img_buf = io.BytesIO()
+        background.save(img_buf, format="PNG", compress_level=1)
+        mask_buf = io.BytesIO()
+        mask.save(mask_buf, format="PNG", compress_level=1)
+        image_png = img_buf.getvalue()
+        mask_png = mask_buf.getvalue()
+
+        selected_gpu = GPU_OPTIONS[gpu_choice]
+        SelectedModel = Model.with_options(
+            gpu=selected_gpu,
+            max_containers=1,
+            scaledown_window=300,
+        )
+        worker_sel = SelectedModel()
+
+        session_hash = (
+            getattr(request, "session_hash", None) if request is not None else None
+        ) or "no-session"
+        safe_session = _ip_re.sub(r"[^A-Za-z0-9_.-]+", "_", session_hash)[:96]
+        download_dir = _ip_os.path.join("/tmp/juggernaut-originals", safe_session)
+        _ip_os.makedirs(download_dir, exist_ok=True)
+
+        gallery_items = []
+        download_paths = []
+        seeds = []
+        times = []
+
+        for index in range(count):
+            current_seed = base_seed + index
+            t_img = _ip_time.monotonic()
+            payload = None
+            for event in worker_sel.inpaint_one_progress.remote_gen(
+                image_png,
+                mask_png,
+                eff_prompt,
+                eff_negative,
+                sampler,
+                int(inpaint_steps),
+                float(inpaint_cfg),
+                float(inpaint_strength),
+                float(inpaint_blur),
+                int(inpaint_padding),
+                current_seed,
+                True,
+                bool(inpaint_refine),
+                float(inpaint_refine_strength),
+                12,
+                str(model_choice or DEFAULT_MODEL_NAME),
+            ):
+                kind, percent, stage = event[0], event[1], event[2]
+                if kind == "error":
+                    raise gr.Error(f"Inpaint failed: {stage}")
+                if kind == "done":
+                    payload = event[3]
+                    break
+                yield _out(
+                    gr.skip(),
+                    info,
+                    progress_html(index + 1, count, percent, stage),
+                )
+
+            png_bytes, used_seed, out_w, out_h = payload[0], payload[1], payload[2], payload[3]
+            times.append(_ip_time.monotonic() - t_img)
+
+            original_name = f"inpaint_seed-{used_seed}_{out_w}x{out_h}.png"
+            original_path = _ip_os.path.join(download_dir, original_name)
+            with open(original_path + ".tmp", "wb") as f:
+                f.write(png_bytes)
+            _ip_os.replace(original_path + ".tmp", original_path)
+            download_paths.append(original_path)
+            _originals_by_session[safe_session] = list(download_paths)
+
+            result_img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+            gallery_media = result_img
+            if max(out_w, out_h) > 1280 or (out_w * out_h) > 1500000:
+                preview = result_img.copy()
+                preview.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+                preview_path = _ip_os.path.join(
+                    download_dir, f"preview_inpaint_seed-{used_seed}_{out_w}x{out_h}.webp"
+                )
+                preview.save(preview_path, format="WEBP", quality=82, method=4)
+                gallery_media = preview_path
+
+            seeds.append(str(used_seed))
+            gallery_items.append(
+                (
+                    gallery_media,
+                    f"Inpaint | Seed: {used_seed} | {model_choice} | {out_w}x{out_h} | {times[-1]:.1f}s",
+                )
+            )
+            yield _out(
+                gallery_items,
+                info,
+                progress_html(index + 1, count, 100, "Complete"),
+                original_path,
+            )
+
+        total = _ip_time.monotonic() - started
+        info += (
+            "\n\n"
+            f"Inpaint | Model: {model_choice} | GPU: {gpu_choice} | Seeds: {', '.join(seeds)} | "
+            f"Strength: {float(inpaint_strength):.2f} | Blur: {int(inpaint_blur)} | Padding: {int(inpaint_padding)} | "
+            f"Steps: {int(inpaint_steps)} | CFG: {float(inpaint_cfg):g}"
+            + (f" | Refine: {float(inpaint_refine_strength):.2f}" if inpaint_refine else "")
+            + f"\nImage Times: {', '.join(f'{t:.1f}s' for t in times)} | Total elapsed: {total:.1f}s"
+        )
+        yield _out(gallery_items, info, progress_html(count, count, 100, "Complete"), download_paths[-1])
+
+    def generate_stream(
+        prompt,
+        negative_prompt,
+        mode,
+        gpu_choice,
+        sampler,
+        auto_translate,
+        width,
+        height,
+        main_steps,
+        cfg,
+        upscale_factor,
+        detail_steps,
+        seed,
+        image_count,
+        face_detailer,
+        face_prompt,
+        face_confidence,
+        hand_detailer,
+        hand_prompt,
+        hand_confidence,
+        detail_strength,
+        hires_refine,
+        refine_strength,
+        refine_steps,
+        realism_preset,
+        use_fixed_vae,
+        model_choice,
+        request: gr.Request,
+    ):
+
+        # ----------------------------------------------------
+        # REQUEST TIMING / TELEMETRY
+        # ----------------------------------------------------
+        import time as _timing_time
+
+        _timing_request_started = _timing_time.monotonic()
+        _timing_translation_seconds = 0.0
+        _timing_warmup_seconds = 0.0
+        _timing_image_times = []
+
+        def _timing_stage_bucket(stage):
+            """Normalize changing progress labels into major stages."""
+            text = str(stage or "").strip().lower()
+
+            if "diffusion" in text:
+                return "Diffusion"
+
+            if "face" in text:
+                return "Face Detailer"
+
+            if "hand" in text:
+                return "Hand Detailer"
+
+            if "upscale" in text:
+                return "Upscale"
+
+            if "png" in text:
+                return "PNG"
+
+            if "prepar" in text:
+                return "Preparation"
+
+            return str(stage or "Other").strip() or "Other"
+
+        if not prompt or not prompt.strip():
+            raise gr.Error("Please enter a prompt.")
+
+        width = int(round(float(width)))
+        height = int(round(float(height)))
+
+        main_steps = int(
+            round(float(main_steps))
+        )
+
+        detail_steps = int(
+            round(float(detail_steps))
+        )
+
+        cfg = float(cfg)
+        upscale_factor = float(upscale_factor)
+
+        if (
+            width < 256
+            or width > 1536
+            or height < 256
+            or height > 1536
+        ):
+            raise gr.Error(
+                "Width and Height must be between 256 and 1536."
+            )
+
+        if width * height > 1800000:
+            raise gr.Error(
+                "Keep the base resolution within "
+                "1.8 megapixels."
+            )
+
+        if not 1 <= main_steps <= 100:
+            raise gr.Error(
+                "Main Steps must be between 1 and 100."
+            )
+
+        if not 1 <= detail_steps <= 50:
+            raise gr.Error(
+                "Detailer Steps must be between 1 and 50."
+            )
+
+        if not 1.0 <= cfg <= 15.0:
+            raise gr.Error(
+                "CFG must be between 1.0 and 15.0."
+            )
+
+        if not 1.0 <= upscale_factor <= 4.0:
+            raise gr.Error(
+                "Upscale must be between 1.0x and 4.0x."
+            )
+
+        count = int(image_count)
+
+        base_seed = int(seed)
+
+        if base_seed < 0:
+            base_seed = random.randint(
+                0,
+                2_000_000_000,
+            )
+
+        if gpu_choice not in GPU_OPTIONS:
+            raise gr.Error("Invalid GPU selection.")
+
+        selected_gpu = GPU_OPTIONS[gpu_choice]
+
+        # Each GPU type has its own independently scaling pool.
+        SelectedModel = Model.with_options(
+            gpu=selected_gpu,
+            max_containers=1,
+            scaledown_window=300,
+        )
+
+        selected_worker = SelectedModel()
+
+        gallery_items = []
+        download_paths = []
+        seeds = []
+        generation_info = ""
+        prompt_status = ""
+        _prompt_info_block = ""
+
+        REALISM_POS = (
+            "RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
+        )
+        REALISM_GEMINI_HINT = (
+            "A realism preset will be appended automatically to the "
+            "prompt (RAW photo, natural skin texture with visible pores, "
+            "realistic lighting, subtle film grain, full-frame camera, "
+            "sharp focus). Therefore do NOT add generic quality tags such "
+            "as photorealistic, highly detailed, sharp focus, 8k, "
+            "masterpiece, ultra realistic, film grain, skin pores. "
+            "Only translate and describe the concrete subject, scene, "
+            "clothing, lighting direction/colour, time of day, camera "
+            "angle and lens in plain photographic terms."
+        )
+
+        def _dedupe_phrases(text):
+            """Drop repeated comma-separated phrases (case-insensitive)."""
+            seen = set()
+            kept = []
+            for part in (text or "").split(","):
+                phrase = " ".join(part.split())
+                key = phrase.lower().strip(" .")
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                kept.append(phrase)
+            return ", ".join(kept)
+
+        REALISM_NEG = (
+            "cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, blurry, lowres, watermark, text"
+        )
+
+        # ----------------------------------------------------
+        # AUTOMATIC BENGALI -> ENGLISH TRANSLATION
+        # ----------------------------------------------------
+
+        effective_prompt = prompt
+        effective_negative_prompt = (
+            negative_prompt or ""
+        )
+
+        def _apply_realism_preset(pos_text, neg_text):
+            if not realism_preset:
+                return pos_text, neg_text
+            pos_text = (pos_text or "").strip().rstrip(" .,;")
+            neg_text = (neg_text or "").strip().rstrip(" .,;")
+            if REALISM_POS.split(",")[0] not in pos_text:
+                pos_text = (
+                    f"{pos_text}, {REALISM_POS}" if pos_text else REALISM_POS
+                )
+            if "plastic skin" not in neg_text:
+                neg_text = (
+                    f"{neg_text}, {REALISM_NEG}" if neg_text else REALISM_NEG
+                )
+            return _dedupe_phrases(pos_text), _dedupe_phrases(neg_text)
+
+        effective_face_prompt = (
+            face_prompt or ""
+        )
+
+        effective_hand_prompt = (
+            hand_prompt or ""
+        )
+
+
+        def _contains_bengali(text):
+
+            if not text:
+                return False
+
+            return any(
+                "\u0980" <= ch <= "\u09ff"
+                for ch in text
+            )
+
+
+        needs_translation = (
+            bool(auto_translate)
+            and (
+                _contains_bengali(prompt)
+                or _contains_bengali(
+                    negative_prompt
+                )
+                or _contains_bengali(
+                    face_prompt
+                )
+                or _contains_bengali(
+                    hand_prompt
+                )
+            )
+        )
+
+
+        if needs_translation:
+
+            _timing_translation_started = (
+                _timing_time.monotonic()
+            )
+
+            yield (
+                gr.skip(),
+                "Translating Bangla prompt...",
+                progress_html(
+                    1,
+                    count,
+                    0,
+                    "Bangla → English",
+                ),
+            )
+
+            _translation_result = translator.translate_fields.remote(
+                prompt,
+                negative_prompt or "",
+                face_prompt or "",
+                hand_prompt or "",
+                style_hint=(
+                    REALISM_GEMINI_HINT if realism_preset else ""
+                ),
+            )
+            (
+                effective_prompt,
+                effective_negative_prompt,
+                effective_face_prompt,
+                effective_hand_prompt,
+            ) = _translation_result[:4]
+            translator_engine = (
+                _translation_result[4]
+                if len(_translation_result) > 4
+                else "unknown"
+            )
+
+            _timing_translation_seconds = (
+                _timing_time.monotonic()
+                - _timing_translation_started
+            )
+
+            print(
+                "JUGGERNAUT_TIMING "
+                f"translation={_timing_translation_seconds:.3f}s"
+            )
+
+            generation_info = (
+                "English Prompt Used:\n"
+                f"{effective_prompt}"
+            )
+
+            if effective_negative_prompt:
+
+                generation_info += (
+                    "\n\nEnglish Negative Prompt:\n"
+                    f"{effective_negative_prompt}"
+                )
+
+            generation_info += f"\n\nTranslator: {translator_engine}"
+
+            yield (
+                gr.skip(),
+                generation_info,
+                progress_html(
+                    1,
+                    count,
+                    0,
+                    "Translation complete",
+                ),
+            )
+
+        # ----------------------------------------------------
+        # GPU COLD-START KEEPALIVE
+        # ----------------------------------------------------
+        # @modal.enter() may take a while for a newly selected
+        # GPU pool. Keep sending UI updates so mobile Gradio
+        # does not sit silent while the GPU/model is starting.
+
+        import queue as _queue
+        import threading as _threading
+        import time as _time
+
+        _warmup_result = _queue.Queue()
+
+        def _warm_gpu():
+            try:
+                selected_worker.ready.remote()
+                _warmup_result.put(("ok", None))
+            except BaseException as exc:
+                _warmup_result.put(
+                    ("error", f"{type(exc).__name__}: {exc}")
+                )
+
+        print(
+            f"Selected GPU: {gpu_choice} -> {selected_gpu}"
+        )
+
+        _thread = _threading.Thread(
+            target=_warm_gpu,
+            daemon=False,
+        )
+
+        _thread.start()
+
+        _started = _time.monotonic()
+
+        # Immediate response to browser.
+        yield (
+            gr.skip(),
+            generation_info,
+            progress_html(
+                1,
+                count,
+                0,
+                f"Starting {gpu_choice}",
+            ),
+        )
+
+        while _thread.is_alive():
+
+            elapsed = int(
+                _time.monotonic() - _started
+            )
+
+            yield (
+                gr.skip(),
+                generation_info,
+                progress_html(
+                    1,
+                    count,
+                    0,
+                    f"Starting {gpu_choice} • {elapsed}s",
+                ),
+            )
+
+            _time.sleep(2)
+
+        _thread.join()
+
+        status, message = _warmup_result.get()
+
+        if status != "ok":
+            raise gr.Error(
+                f"{gpu_choice} failed to start: {message}"
+            )
+
+        _timing_warmup_seconds = (
+            _timing_time.monotonic() - _started
+        )
+
+        print(
+            "JUGGERNAUT_TIMING "
+            f"gpu={gpu_choice!r} "
+            f"warmup={_timing_warmup_seconds:.3f}s"
+        )
+
+        yield (
+            gr.skip(),
+            generation_info,
+            progress_html(
+                1,
+                count,
+                0,
+                f"{gpu_choice} ready",
+            ),
+        )
+
+
+        for index in range(count):
+
+            image_number = index + 1
+            current_seed = base_seed + index
+
+            _timing_image_started = _timing_time.monotonic()
+            _timing_stage_started = _timing_image_started
+            _timing_current_stage = None
+            _timing_stage_durations = {}
+
+            yield (
+                gr.skip(),
+                generation_info,
+                progress_html(
+                    image_number,
+                    count,
+                    0,
+                    "Starting",
+                ),
+            )
+
+
+            (
+                effective_prompt,
+                effective_negative_prompt,
+            ) = _apply_realism_preset(
+                effective_prompt,
+                effective_negative_prompt,
+            )
+            if realism_preset and "Final Prompt Used" not in generation_info:
+                generation_info = (
+                    "Final Prompt Used (with Realism preset):\n"
+                    f"{effective_prompt}"
+                    "\n\nFinal Negative Prompt:\n"
+                    f"{effective_negative_prompt}"
+                )
+            # Keep the prompt block so the final settings text can include it.
+            if not _prompt_info_block and "Prompt Used" in generation_info:
+                _prompt_info_block = generation_info
+
+            for event in (
+                selected_worker.generate_one_progress.remote_gen(
+                    effective_prompt,
+                    effective_negative_prompt,
+                    mode,
+                    sampler,
+                    width,
+                    height,
+                    main_steps,
+                    cfg,
+                    upscale_factor,
+                    detail_steps,
+                    current_seed,
+                    bool(face_detailer),
+                    effective_face_prompt,
+                    float(face_confidence),
+                    bool(hand_detailer),
+                    effective_hand_prompt,
+                    float(hand_confidence),
+                    float(detail_strength),
+                    bool(hires_refine),
+                    float(refine_strength),
+                    int(refine_steps),
+                    bool(use_fixed_vae),
+                    str(model_choice or DEFAULT_MODEL_NAME),
+                )
+            ):
+
+                kind = event[0]
+                percent = event[1]
+                stage = event[2]
+
+
+                if kind == "prompt_meta":
+
+                    meta = event[3] or {}
+
+                    p1 = int(
+                        meta.get(
+                            "positive_tokens_1",
+                            0,
+                        )
+                    )
+                    p2 = int(
+                        meta.get(
+                            "positive_tokens_2",
+                            0,
+                        )
+                    )
+
+                    n1 = int(
+                        meta.get(
+                            "negative_tokens_1",
+                            0,
+                        )
+                    )
+                    n2 = int(
+                        meta.get(
+                            "negative_tokens_2",
+                            0,
+                        )
+                    )
+
+                    positive_text = (
+                        str(p1)
+                        if p1 == p2
+                        else f"{p1}/{p2}"
+                    )
+
+                    negative_text = (
+                        str(n1)
+                        if n1 == n2
+                        else f"{n1}/{n2}"
+                    )
+
+                    is_long = bool(
+                        meta.get(
+                            "long_prompt",
+                            False,
+                        )
+                    )
+
+                    is_weighted = bool(
+                        meta.get(
+                            "weighted_syntax",
+                            False,
+                        )
+                    )
+
+                    if is_long and is_weighted:
+                        encoding_label = (
+                            "Long + Weighted"
+                        )
+
+                    elif is_long:
+                        encoding_label = "Long"
+
+                    elif is_weighted:
+                        encoding_label = "Weighted"
+
+                    else:
+                        encoding_label = "Native"
+
+                    chunks = max(
+                        1,
+                        int(
+                            meta.get(
+                                "chunks",
+                                1,
+                            )
+                        ),
+                    )
+
+                    chunk_word = (
+                        "chunk"
+                        if chunks == 1
+                        else "chunks"
+                    )
+
+                    prompt_status = (
+                        f"Prompt: {positive_text} tokens"
+                        " • "
+                        f"Negative: {negative_text} tokens"
+                        " • "
+                        f"Encoding: {encoding_label}"
+                    )
+
+                    if (
+                        meta.get("mode")
+                        == "long_weighted"
+                    ):
+                        prompt_status += (
+                            " • "
+                            f"{chunks} embedding "
+                            f"{chunk_word}"
+                        )
+
+                    yield (
+                        gr.skip(),
+                        generation_info,
+                        progress_html(
+                            image_number,
+                            count,
+                            percent,
+                            stage,
+                            prompt_status,
+                        ),
+                    )
+
+                    continue
+
+
+                if kind == "progress":
+
+                    _timing_new_stage = (
+                        _timing_stage_bucket(stage)
+                    )
+
+                    if (
+                        _timing_new_stage
+                        != _timing_current_stage
+                    ):
+                        _timing_now = (
+                            _timing_time.monotonic()
+                        )
+
+                        if _timing_current_stage is not None:
+                            _timing_stage_durations[
+                                _timing_current_stage
+                            ] = (
+                                _timing_stage_durations.get(
+                                    _timing_current_stage,
+                                    0.0,
+                                )
+                                + (
+                                    _timing_now
+                                    - _timing_stage_started
+                                )
+                            )
+
+                        _timing_current_stage = (
+                            _timing_new_stage
+                        )
+                        _timing_stage_started = _timing_now
+
+                    yield (
+                        gr.skip(),
+                        generation_info,
+                        progress_html(
+                            image_number,
+                            count,
+                            percent,
+                            stage,
+                            prompt_status,
+                        ),
+                    )
+
+
+                elif kind == "error":
+
+                    raise gr.Error(
+                        f"Generation failed: {stage}"
+                    )
+
+
+                elif kind == "done":
+
+                    _timing_done = _timing_time.monotonic()
+
+                    if _timing_current_stage is not None:
+                        _timing_stage_durations[
+                            _timing_current_stage
+                        ] = (
+                            _timing_stage_durations.get(
+                                _timing_current_stage,
+                                0.0,
+                            )
+                            + (
+                                _timing_done
+                                - _timing_stage_started
+                            )
+                        )
+
+                    _timing_image_seconds = (
+                        _timing_done
+                        - _timing_image_started
+                    )
+
+                    _timing_image_times.append(
+                        _timing_image_seconds
+                    )
+
+                    (
+                        png_bytes,
+                        used_seed,
+                        out_width,
+                        out_height,
+                        internal_width,
+                        internal_height,
+                    ) = event[3]
+
+                    image = Image.open(
+                        io.BytesIO(png_bytes)
+                    ).convert("RGB")
+
+                    # ----------------------------------------
+                    # ORIGINAL PNG + LIGHTWEIGHT LARGE PREVIEW
+                    # ----------------------------------------
+
+                    import os as _ui_os
+                    import re as _ui_re
+
+                    _session_hash = (
+                        getattr(request, "session_hash", None)
+                        if request is not None
+                        else None
+                    ) or "no-session"
+
+                    _safe_session = _ui_re.sub(
+                        r"[^A-Za-z0-9_.-]+",
+                        "_",
+                        _session_hash,
+                    )[:96]
+
+                    _download_dir = _ui_os.path.join(
+                        "/tmp/juggernaut-originals",
+                        _safe_session,
+                    )
+
+                    _ui_os.makedirs(
+                        _download_dir,
+                        exist_ok=True,
+                    )
+
+                    _original_name = (
+                        f"juggernaut_seed-{used_seed}_"
+                        f"{out_width}x{out_height}.png"
+                    )
+
+                    _original_path = _ui_os.path.join(
+                        _download_dir,
+                        _original_name,
+                    )
+
+                    _original_tmp = _original_path + ".tmp"
+
+                    with open(_original_tmp, "wb") as _f:
+                        _f.write(png_bytes)
+
+                    _ui_os.replace(
+                        _original_tmp,
+                        _original_path,
+                    )
+
+                    download_paths.append(
+                        _original_path
+                    )
+
+                    _originals_by_session[
+                        _safe_session
+                    ] = list(download_paths)
+
+                    gallery_media = image
+
+                    _large_preview = (
+                        max(out_width, out_height) > 1280
+                        or (out_width * out_height) > 1500000
+                    )
+
+                    if _large_preview:
+
+                        _preview = image.copy()
+
+                        _preview.thumbnail(
+                            (1280, 1280),
+                            Image.Resampling.LANCZOS,
+                        )
+
+                        _preview_name = (
+                            f"preview_seed-{used_seed}_"
+                            f"{out_width}x{out_height}.webp"
+                        )
+
+                        _preview_path = _ui_os.path.join(
+                            _download_dir,
+                            _preview_name,
+                        )
+
+                        _preview.save(
+                            _preview_path,
+                            format="WEBP",
+                            quality=82,
+                            method=4,
+                        )
+
+                        gallery_media = _preview_path
+
+                        print(
+                            "JUGGERNAUT_PREVIEW "
+                            f"seed={used_seed} "
+                            f"original_bytes={len(png_bytes)} "
+                            f"preview_bytes="
+                            f"{_ui_os.path.getsize(_preview_path)} "
+                            f"preview={_preview.size[0]}x"
+                            f"{_preview.size[1]}",
+                            flush=True,
+                        )
+
+                        _preview.close()
+
+                    gallery_items.append(
+                        (
+                            gallery_media,
+                            (
+                                f"Seed: {used_seed} | "
+                                f"{model_choice} | "
+                                f"{mode} | "
+                                f"{out_width}x{out_height} | "
+                                f"{_timing_image_seconds:.1f}s"
+                            ),
+                        )
+                    )
+
+                    seeds.append(
+                        str(used_seed)
+                    )
+
+                    generation_info = (
+                        (
+                            _prompt_info_block + "\n\n"
+                            if _prompt_info_block
+                            else ""
+                        )
+                        + f"Model: {model_choice} | "
+                        f"GPU: {gpu_choice} | "
+                        f"Seeds: {', '.join(seeds)} | "
+                        f"Base: {width}x{height} | "
+                        f"Steps: {main_steps} | "
+                        f"CFG: {cfg:g} | "
+                        f"Upscale: {upscale_factor:g}x | "
+                        + (
+                            f"Refine: {float(refine_strength):.2f}/{int(refine_steps)} | "
+                            if hires_refine
+                            else ""
+                        )
+                        + ("Realism preset | " if realism_preset else "")
+                        + ("VAE fp16-fix | " if use_fixed_vae else "")
+                        + 
+                        f"Final: {out_width}x{out_height}"
+                    )
+
+                    _timing_total_seconds = (
+                        _timing_time.monotonic()
+                        - _timing_request_started
+                    )
+
+                    _timing_times_text = ", ".join(
+                        f"{seconds:.1f}s"
+                        for seconds in _timing_image_times
+                    )
+
+                    generation_info += (
+                        "\nImage Times: "
+                        f"{_timing_times_text}"
+                        " | GPU Warm-up: "
+                        f"{_timing_warmup_seconds:.1f}s"
+                    )
+
+                    if _timing_translation_seconds > 0:
+                        generation_info += (
+                            " | Translation: "
+                            f"{_timing_translation_seconds:.1f}s"
+                        )
+
+                    generation_info += (
+                        " | Total elapsed: "
+                        f"{_timing_total_seconds:.1f}s"
+                    )
+
+                    _timing_stage_text = ", ".join(
+                        (
+                            f"{name}="
+                            f"{seconds:.3f}s"
+                        )
+                        for name, seconds
+                        in _timing_stage_durations.items()
+                    )
+
+                    print(
+                        "JUGGERNAUT_TIMING "
+                        f"image={image_number}/{count} "
+                        f"seed={used_seed} "
+                        f"total={_timing_image_seconds:.3f}s "
+                        f"stages=[{_timing_stage_text}]"
+                    )
+
+                    yield (
+                        gallery_items,
+                        generation_info,
+                        progress_html(
+                            image_number,
+                            count,
+                            100,
+                            "Complete",
+                            prompt_status,
+                        ),
+                    )
+
+
+    # ========================================================
+    # GRADIO UI
+    # ========================================================
+
+    PRESETS = {
+
+        "Fast": {
+            "width": 768,
+            "height": 1024,
+            "steps": 20,
+            "cfg": 3.5,
+            "upscale": 1.0,
+            "detail_steps": 8,
+            "hires_refine": False,
+            "realism_preset": False,
+        },
+
+        "Highest Quality": {
+            "width": 832,
+            "height": 1216,
+            "steps": 34,
+            "cfg": 3.5,
+            "upscale": 1.5,
+            "detail_steps": 12,
+            "hires_refine": False,
+            "realism_preset": False,
+        },
+
+        # Highest Quality + Hires Refine (texture re-render after upscale)
+        # + Realism prompt preset (RAW-photo look). ~45 s per image on L4.
+        "Ultra Realistic": {
+            "width": 832,
+            "height": 1216,
+            "steps": 34,
+            "cfg": 3.5,
+            "upscale": 1.5,
+            "detail_steps": 12,
+            "hires_refine": True,
+            "realism_preset": True,
+        },
+    }
+
+
+    def apply_preset(selected_mode, previous_mode, current_hires, current_realism):
+
+        preset = PRESETS[selected_mode]
+
+        # Realism Preset / Hires Refine: only "Ultra Realistic" forces them on.
+        # Leaving Ultra undoes that force; any other switch keeps the user's choice.
+        if selected_mode == "Ultra Realistic":
+            hires_value, realism_value = True, True
+        elif previous_mode == "Ultra Realistic":
+            hires_value, realism_value = preset["hires_refine"], preset["realism_preset"]
+        else:
+            hires_value, realism_value = bool(current_hires), bool(current_realism)
+
+        return (
+            preset["width"],
+            preset["height"],
+            preset["steps"],
+            preset["cfg"],
+            preset["upscale"],
+            preset["detail_steps"],
+            hires_value,
+            realism_value,
+            selected_mode,
+        )
+
+
+    def toggle_face_detailer_controls(enabled):
+        """Show/hide controls specific to Face Detailer."""
+        enabled = bool(enabled)
+        return (
+            gr.Textbox(visible=enabled),
+            gr.Slider(visible=enabled),
+        )
+
+
+    def toggle_hand_detailer_controls(enabled):
+        """Show/hide controls specific to Hand Detailer."""
+        enabled = bool(enabled)
+        return (
+            gr.Textbox(visible=enabled),
+            gr.Slider(visible=enabled),
+        )
+
+
+    def apply_aspect_shortcut(
+        selected_aspect,
+        current_width,
+        current_height,
+    ):
+        """
+        Apply a quick aspect ratio while preserving approximately
+        the current base pixel workload.
+
+        Dimensions are rounded to multiples of 8 for SDXL.
+        """
+        if selected_aspect == "Custom":
+            return current_width, current_height
+
+        try:
+            current_width = float(current_width)
+            current_height = float(current_height)
+        except (TypeError, ValueError):
+            current_width = 768.0
+            current_height = 1024.0
+
+        current_width = max(
+            256.0,
+            min(1536.0, current_width),
+        )
+        current_height = max(
+            256.0,
+            min(1536.0, current_height),
+        )
+
+        ratios = {
+            "Portrait 3:4": 3.0 / 4.0,
+            "Square 1:1": 1.0,
+            "Landscape 4:3": 4.0 / 3.0,
+        }
+
+        ratio = ratios.get(selected_aspect)
+
+        if ratio is None:
+            return current_width, current_height
+
+        area = current_width * current_height
+
+        new_width = (area * ratio) ** 0.5
+        new_height = new_width / ratio
+
+        # Keep both dimensions inside current UI limits.
+        scale = min(
+            1.0,
+            1536.0 / new_width,
+            1536.0 / new_height,
+        )
+
+        new_width *= scale
+        new_height *= scale
+
+        def round_to_8(value):
+            value = round(value / 8.0) * 8
+            return int(
+                max(
+                    256,
+                    min(1536, value),
+                )
+            )
+
+        return (
+            round_to_8(new_width),
+            round_to_8(new_height),
+        )
+
+
+    def swap_width_height(
+        current_width,
+        current_height,
+        selected_aspect,
+    ):
+        """Swap width/height without changing pixel count."""
+        swapped_aspect = {
+            "Portrait 3:4": "Landscape 4:3",
+            "Landscape 4:3": "Portrait 3:4",
+            "Square 1:1": "Square 1:1",
+        }.get(
+            selected_aspect,
+            "Custom",
+        )
+
+        return (
+            current_height,
+            current_width,
+            swapped_aspect,
+        )
+
+
+    def reset_aspect_shortcut():
+        """Manual/preset dimension changes return selector to Custom."""
+        return "Custom"
+
+
+    def selected_original_download(
+        request: gr.Request,
+        evt: gr.SelectData,
+    ):
+        import os as _dl_os
+        import re as _dl_re
+
+        if not evt.selected:
+            return None
+
+        index = evt.index
+
+        if isinstance(index, tuple):
+            index = index[0]
+
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            return None
+
+        session_hash = (
+            getattr(request, "session_hash", None)
+            if request is not None
+            else None
+        ) or "no-session"
+
+        safe_session = _dl_re.sub(
+            r"[^A-Za-z0-9_.-]+",
+            "_",
+            session_hash,
+        )[:96]
+
+        paths = _originals_by_session.get(
+            safe_session,
+            [],
+        )
+
+        if not 0 <= index < len(paths):
+            return None
+
+        path = paths[index]
+
+        if not _dl_os.path.isfile(path):
+            return None
+
+        print(
+            "JUGGERNAUT_DOWNLOAD_SELECTED "
+            f"index={index} "
+            f"file={_dl_os.path.basename(path)}",
+            flush=True,
+        )
+
+        return path
+
+
+    GALLERY_CSS = """
+    #generated_gallery,
+    #generated_gallery > div,
+    #generated_gallery .grid-wrap,
+    #generated_gallery .grid-container {
+        height: auto !important;
+        max-height: none !important;
+    }
+
+    #generated_gallery .grid-wrap,
+    #generated_gallery .grid-container {
+        overflow: visible !important;
+    }
+
+    @media (min-width: 900px) {
+        #generated_gallery .grid-container {
+            display: grid !important;
+            grid-template-columns:
+                repeat(4, minmax(0, 1fr)) !important;
+            grid-auto-flow: row !important;
+            grid-auto-rows: 360px !important;
+            gap: 8px !important;
+        }
+
+        #generated_gallery .grid-container > * {
+            min-width: 0 !important;
+            width: 100% !important;
+            height: 360px !important;
+            max-height: 360px !important;
+        }
+
+        #generated_gallery .grid-container img {
+            width: 100% !important;
+            height: 100% !important;
+            max-height: 360px !important;
+            object-fit: contain !important;
+        }
+    }
+
+    /* desktop only */
+    @media (min-width: 900px) {
+        #desktop_workspace {
+            align-items: flex-start !important;
+            gap: 12px !important;
+        }
+
+        #desktop_controls,
+        #desktop_output {
+            min-width: 0 !important;
+            gap: 6px !important;
+        }
+
+        #desktop_controls .block,
+        #desktop_output .block {
+            margin-top: 0 !important;
+            margin-bottom: 0 !important;
+        }
+
+        /* Prompt boxes auto-grow with content (Gradio autogrow),
+           capped so very long prompts scroll instead of pushing
+           the layout; mobile keeps Gradio defaults. */
+        #prompt_box textarea {
+            min-height: 96px !important;
+            max-height: 22em !important;
+            overflow-y: auto !important;
+        }
+
+        #negative_box textarea {
+            min-height: 62px !important;
+            max-height: 16em !important;
+            overflow-y: auto !important;
+        }
+
+        #face_prompt_box textarea,
+        #hand_prompt_box textarea {
+            min-height: 56px !important;
+            max-height: 10em !important;
+            overflow-y: auto !important;
+        }
+
+        #generation_info_box textarea {
+            min-height: 96px !important;
+            max-height: 28em !important;
+            overflow-y: auto !important;
+        }
+        #inpaint_prompt_box textarea,
+        #inpaint_negative_box textarea {
+            min-height: 62px !important;
+            max-height: 16em !important;
+            overflow-y: auto !important;
+        }
+
+        #generate_button {
+            min-height: 46px !important;
+            height: 46px !important;
+            font-weight: 600 !important;
+        }
+    }
+
+    /* preserve mobile as single column */
+    @media (max-width: 899px) {
+        #desktop_workspace {
+            display: block !important;
+        }
+
+        #desktop_controls,
+        #desktop_output {
+            width: 100% !important;
+            min-width: 100% !important;
+            max-width: 100% !important;
+        }
+    }
+
+    /* ---- (1) Gradio fullscreen preview: fill the viewport (desktop) ---- */
+    @media (min-width: 900px) {
+        #generated_gallery.fullscreen,
+        #generated_gallery.fullscreen > div,
+        #generated_gallery.fullscreen .gallery-container,
+        #generated_gallery.fullscreen .preview {
+            height: 100vh !important;
+            max-height: 100vh !important;
+        }
+        #generated_gallery.fullscreen .preview .media-button,
+        #generated_gallery.fullscreen .preview .media-button img {
+            height: calc(100vh - 150px) !important;
+            max-height: calc(100vh - 150px) !important;
+            width: 100% !important;
+            object-fit: contain !important;
+        }
+        #generated_gallery.fullscreen .preview {
+            padding-top: 44px !important;
+            box-sizing: border-box !important;
+        }
+        /* Exit-fullscreen / Close buttons: pinned to the viewport corner, above everything */
+        #generated_gallery.fullscreen .icon-button-wrapper,
+        #generated_gallery.fullscreen .icon-buttons {
+            position: fixed !important;
+            top: 10px !important;
+            right: 28px !important;
+            left: auto !important;
+            z-index: 100001 !important;
+            background: rgba(255, 255, 255, 0.92) !important;
+            border: 1px solid rgba(0, 0, 0, 0.15) !important;
+            border-radius: 10px !important;
+            padding: 4px 6px !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18) !important;
+            display: flex !important;
+            gap: 6px !important;
+        }
+        #generated_gallery.fullscreen .icon-button-wrapper button,
+        #generated_gallery.fullscreen .icon-buttons button {
+            width: 34px !important;
+            height: 34px !important;
+        }
+        #generated_gallery .thumbnail-item { cursor: pointer; }
+        #generated_gallery .preview .media-button,
+        #generated_gallery .preview .media-button img { cursor: default; }
+    }
+    /* NOTE: mobile rules for #jug-lightbox live in LIGHTBOX_HEAD (<style>), because
+       Gradio scopes @media blocks under .gradio-container and the lightbox is
+       appended to <body>, outside that container. */
+    #jug-lightbox .jl-stage img { touch-action: none; }
+    #original_file_link { display: none !important; }
+    /* (#4) while a result is still streaming in, Gradio briefly renders a broken
+       <img> with its alt text; keep that flash invisible. */
+    #generated_gallery .thumbnail-item img,
+    #generated_gallery .preview img { color: transparent !important; font-size: 0 !important; }
+    /* ---- (2) custom lightbox ---- */
+    #jug-lightbox {
+        position: fixed; inset: 0; z-index: 100000;
+        background: rgba(6, 6, 8, 0.97);
+        display: none; flex-direction: column;
+        color: #eee; font-family: system-ui, sans-serif;
+        user-select: none;
+    }
+    #jug-lightbox.open { display: flex; }
+    #jug-lightbox .jl-bar {
+        display: flex; align-items: center; gap: 10px;
+        padding: 10px 14px; height: 52px; flex: 0 0 52px;
+        background: rgba(0,0,0,0.55);
+    }
+    #jug-lightbox .jl-bar .jl-title { flex: 1; font-size: 13px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #jug-lightbox .jl-bar button {
+        background: rgba(255,255,255,0.10); color: #fff; border: 1px solid rgba(255,255,255,0.18);
+        border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer;
+    }
+    #jug-lightbox .jl-bar button:hover { background: rgba(255,255,255,0.22); }
+    #jug-lightbox .jl-bar button.jl-primary { background: #f97316; border-color: #f97316; font-weight: 600; }
+    #jug-lightbox .jl-stage { position: relative; flex: 1; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: grab; }
+    #jug-lightbox .jl-stage.dragging { cursor: grabbing; }
+    #jug-lightbox .jl-stage img {
+        max-width: 100%; max-height: 100%; object-fit: contain;
+        transform-origin: center center; will-change: transform;
+        transition: transform 60ms linear;
+        -webkit-user-drag: none;
+    }
+    #jug-lightbox .jl-nav {
+        position: absolute; top: 50%; transform: translateY(-50%);
+        background: rgba(0,0,0,0.45); color: #fff; border: 0; border-radius: 50%;
+        width: 46px; height: 46px; font-size: 26px; cursor: pointer; opacity: .8;
+    }
+    #jug-lightbox .jl-nav:hover { opacity: 1; background: rgba(0,0,0,0.7); }
+    #jug-lightbox .jl-prev { left: 16px; } #jug-lightbox .jl-next { right: 16px; }
+    #jug-lightbox .jl-foot { flex: 0 0 30px; font-size: 12px; opacity: .7; text-align: center; padding: 6px; }
+    #jug-lightbox .jl-hint-touch { display: none; }
+    """
+
+    LIGHTBOX_HEAD = r"""
+<style>
+  /* Lightbox mobile tweaks (unscoped: the lightbox is attached to <body>) */
+  @media (max-width: 899px) {
+    #jug-lightbox .jl-bar .jl-title { display: none; }
+    #jug-lightbox .jl-bar button { padding: 8px 10px; font-size: 12px; }
+    #jug-lightbox .jl-nav { width: 40px; height: 40px; opacity: .6; }
+    #jug-lightbox .jl-foot { font-size: 11px; }
+    #jug-lightbox .jl-hint-desk { display: none; }
+    #jug-lightbox .jl-hint-touch { display: inline; }
+  }
+</style>
+<script>
+(function () {
+  if (window.__jugLightbox) return;
+  var desktop = function () { return window.matchMedia('(min-width: 900px)').matches; };
+  var box = null, img = null, title = null, foot = null, zoomBtn = null;
+  var idx = 0, scale = 1, tx = 0, ty = 0, drag = null, origToken = 0, justDragged = false;
+
+  function q(sel, root) { return (root || document).querySelector(sel); }
+  function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function thumbs() {
+    var g = q('#generated_gallery'); if (!g) return [];
+    // In Gradio preview mode the strip thumbnails are the live ones; grid copies may still exist.
+    var scope = g.querySelector('.preview .thumbnails') || g;
+    var t = qa('.thumbnail-item', scope).filter(function (el) { return el.querySelector('img'); });
+    var seen = {}; return t.filter(function (el) { var k = el.querySelector('img').src; if (seen[k]) return false; seen[k] = 1; return true; });
+  }
+  function currentIndex() {
+    var t = thumbs(); var i = t.findIndex(function (el) { return el.classList.contains('selected'); });
+    return i < 0 ? 0 : i;
+  }
+  function downloadAnchor() {
+    var root = q('#original_file_link'); if (!root) return null;
+    var a = qa('a[href]', root).filter(function (x) { return /file=|\/file\//.test(x.href); })[0] || q('a[href]', root);
+    return a || null;
+  }
+  function build() {
+    if (box) return;
+    box = document.createElement('div'); box.id = 'jug-lightbox';
+    box.innerHTML =
+      '<div class="jl-bar">' +
+        '<span class="jl-title"></span>' +
+        '<button class="jl-zoom" title="Zoom (wheel / click image)">Fit</button>' +
+        '<button class="jl-primary jl-download" title="Download original PNG">&#x2B73; Download Original PNG</button>' +
+        '<button class="jl-close" title="Close (Esc)">&#x2715; Close</button>' +
+      '</div>' +
+      '<div class="jl-stage"><button class="jl-nav jl-prev">&#8249;</button><img alt=""><button class="jl-nav jl-next">&#8250;</button></div>' +
+      '<div class="jl-foot">' +
+        '<span class="jl-hint-desk">Wheel / click = zoom &nbsp;•&nbsp; drag = pan &nbsp;•&nbsp; &larr; &rarr; = prev/next &nbsp;•&nbsp; Esc = close</span>' +
+        '<span class="jl-hint-touch">Pinch / double-tap = zoom &nbsp;•&nbsp; drag = pan &nbsp;•&nbsp; swipe = prev/next</span>' +
+      '</div>';
+    document.body.appendChild(box);
+    img = q('img', box); title = q('.jl-title', box); foot = q('.jl-foot', box); zoomBtn = q('.jl-zoom', box);
+    var stage = q('.jl-stage', box);
+    q('.jl-close', box).onclick = close;
+    q('.jl-prev', box).onclick = function (e) { e.stopPropagation(); step(-1); };
+    q('.jl-next', box).onclick = function (e) { e.stopPropagation(); step(1); };
+    q('.jl-download', box).onclick = function (e) { e.stopPropagation(); downloadOriginal(); };
+    zoomBtn.onclick = function () { setScale(scale > 1.01 ? 1 : 2); };
+    img.addEventListener('click', function (e) { if (justDragged) return; setScale(scale < 1.5 ? 2 : (scale < 3.5 ? 4 : 1), e); });
+    stage.addEventListener('wheel', function (e) { e.preventDefault(); setScale(Math.min(8, Math.max(1, scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15))), e); }, { passive: false });
+    stage.addEventListener('mousedown', function (e) { if (e.target !== img) return; drag = { x: e.clientX, y: e.clientY, tx: tx, ty: ty, moved: false }; stage.classList.add('dragging'); e.preventDefault(); });
+    window.addEventListener('mousemove', function (e) { if (!drag) return; var dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; tx = drag.tx + dx; ty = drag.ty + dy; apply(); });
+    window.addEventListener('mouseup', function () { if (drag) { justDragged = drag.moved; drag = null; stage.classList.remove('dragging'); setTimeout(function () { justDragged = false; }, 50); } });
+    stage.addEventListener('click', function (e) { if (e.target === stage) close(); });
+    // ---- touch: 1 finger drag = pan (or swipe prev/next when not zoomed), 2 fingers = pinch zoom, double-tap = zoom
+    var touch = null, lastTap = 0;
+    function dist(t) { var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx * dx + dy * dy); }
+    stage.addEventListener('touchstart', function (e) {
+      if (e.touches.length === 1) {
+        var t = e.touches[0]; var now = Date.now();
+        if (now - lastTap < 300) { setScale(scale > 1.01 ? 1 : 2.5, { clientX: t.clientX, clientY: t.clientY }); lastTap = 0; touch = null; e.preventDefault(); return; }
+        lastTap = now;
+        touch = { mode: 'pan', x: t.clientX, y: t.clientY, tx: tx, ty: ty, moved: false };
+      } else if (e.touches.length === 2) {
+        touch = { mode: 'pinch', d0: dist(e.touches), s0: scale, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 };
+      }
+    }, { passive: false });
+    stage.addEventListener('touchmove', function (e) {
+      if (!touch) return;
+      e.preventDefault();
+      if (touch.mode === 'pan' && e.touches.length === 1) {
+        var t = e.touches[0]; var dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+        if (Math.abs(dx) + Math.abs(dy) > 6) touch.moved = true;
+        if (scale > 1.01) { tx = touch.tx + dx; ty = touch.ty + dy; apply(); } else { touch.dx = dx; }
+      } else if (touch.mode === 'pinch' && e.touches.length === 2) {
+        var s = Math.min(8, Math.max(1, touch.s0 * dist(e.touches) / touch.d0));
+        setScale(s, { clientX: touch.cx, clientY: touch.cy });
+      }
+    }, { passive: false });
+    stage.addEventListener('touchend', function (e) {
+      if (touch && touch.mode === 'pan' && scale <= 1.01 && touch.moved && Math.abs(touch.dx || 0) > 60) { step(touch.dx < 0 ? 1 : -1); }
+      if (e.touches.length === 0) touch = null;
+    });
+    document.addEventListener('keydown', function (e) {
+      if (!box.classList.contains('open')) return;
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowRight') step(1);
+      else if (e.key === '+' || e.key === '=') setScale(Math.min(8, scale * 1.25));
+      else if (e.key === '-') setScale(Math.max(1, scale / 1.25));
+      else if (e.key === '0') setScale(1);
+    });
+  }
+  function apply() {
+    if (scale <= 1.001) { tx = 0; ty = 0; }
+    img.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+    zoomBtn.textContent = scale <= 1.001 ? 'Fit' : Math.round(scale * 100) + '%';
+  }
+  function setScale(s, e) {
+    if (e && img && s > scale) {
+      var r = img.getBoundingClientRect();
+      var cx = e.clientX - (r.left + r.width / 2), cy = e.clientY - (r.top + r.height / 2);
+      var k = s / scale; tx = tx - cx * (k - 1); ty = ty - cy * (k - 1);
+    }
+    scale = s; apply();
+  }
+  function selectThumb(i) {
+    var t = thumbs(); if (!t[i]) return false;
+    if (!t[i].classList.contains('selected')) { t[i].click(); }
+    return true;
+  }
+  function show(i) {
+    var t = thumbs(); if (!t.length) return;
+    idx = (i + t.length) % t.length;
+    var th = t[idx].querySelector('img');
+    var capEl = t[idx].querySelector('.caption-label, .caption');
+    var cap = (capEl && capEl.textContent.trim()) || '';
+    scale = 1; tx = 0; ty = 0;
+    img.src = th.src; apply();
+    title.textContent = (idx + 1) + ' / ' + t.length + (cap ? ' — ' + cap : '');
+    foot.textContent = 'Loading original PNG…';
+    selectThumb(idx);
+    var token = ++origToken;
+    var before = (downloadAnchor() || {}).href || '';
+    var tries = 0;
+    (function poll() {
+      if (token !== origToken) return;
+      var a = downloadAnchor();
+      var ok = a && a.href && (a.href !== before || tries > 6);
+      if (ok) {
+        var probe = new Image();
+        probe.onload = function () {
+          if (token !== origToken) return;
+          img.src = a.href;
+          foot.textContent = 'Original ' + probe.naturalWidth + '×' + probe.naturalHeight + ' px  •  wheel/click = zoom • drag = pan • ← → = prev/next • Esc = close';
+        };
+        probe.onerror = function () { foot.textContent = 'Showing preview (original will download via the button)'; };
+        probe.src = a.href;
+      } else if (tries++ < 20) { setTimeout(poll, 250); }
+      else { foot.textContent = 'Showing preview — use the Download button for the original PNG'; }
+    })();
+  }
+  function step(d) { show(idx + d); }
+  var autoPreview = false;
+  function open(i, fromGrid) {
+    build();
+    if (!thumbs().length) return;
+    autoPreview = !!fromGrid;
+    if (typeof i !== 'number') i = currentIndex();
+    box.classList.add('open'); document.body.style.overflow = 'hidden';
+    show(i);
+  }
+  function close() {
+    if (!box) return; box.classList.remove('open'); document.body.style.overflow = '';
+    if (autoPreview) {
+      autoPreview = false;
+      var g = q('#generated_gallery'); var x = g && g.querySelector('.preview button[aria-label="Close"]');
+      if (x) x.click();
+    }
+  }
+  function downloadOriginal() {
+    selectThumb(idx);
+    var tries = 0;
+    (function poll() {
+      var a = downloadAnchor();
+      if (a && a.href) { var tmp = document.createElement('a'); tmp.href = a.href; tmp.download = a.getAttribute('download') || 'original.png'; document.body.appendChild(tmp); tmp.click(); tmp.remove(); return; }
+      var root = q('#download_original_btn'); var b = root && (root.tagName === 'BUTTON' ? root : root.querySelector('button'));
+      if (tries++ < 12) setTimeout(poll, 250); else if (b) b.click();
+    })();
+  }
+  document.addEventListener('dblclick', function (e) {
+    var g = e.target.closest && e.target.closest('#generated_gallery'); if (!g) return;
+    var th = e.target.closest('.thumbnail-item');
+    var i = th ? thumbs().indexOf(th) : currentIndex();
+    e.preventDefault(); e.stopPropagation();
+    open(i < 0 ? 0 : i);
+  }, true);
+  window.__jugSuppressOnce = false;
+  document.addEventListener('click', function (e) {
+    var g = e.target.closest && e.target.closest('#generated_gallery'); if (!g) return;
+    if (g.querySelector('.preview')) return;                 // classic preview open: leave Gradio alone
+    var th = e.target.closest('.thumbnail-item'); if (!th) return;
+    if (window.__jugSuppressOnce) { window.__jugSuppressOnce = false; return; }
+    var i = thumbs().indexOf(th);
+    setTimeout(function () { open(i < 0 ? 0 : i, true); }, 120);   // let Gradio select + open its preview first
+  }, true);
+  function openClassic() {
+    var g = q('#generated_gallery'); if (!g) return;
+    if (g.querySelector('.preview')) return;                 // already open
+    var t = thumbs(); if (!t.length) return;
+    var i = currentIndex();
+    window.__jugSuppressOnce = true;
+    t[i].click();
+  }
+  // Hide the txt2img Generate button while the Inpaint tab is active
+  // (client-side only: instant, no server round trip, no race on fast clicks).
+  function syncGenerateButton() {
+    var btn = q('#generate_button'); var tabs = qa('#main_tabs [role="tab"]');
+    if (!btn || !tabs.length) return;
+    var sel = tabs.filter(function (t) { return t.getAttribute('aria-selected') === 'true'; })[0];
+    var onInpaint = !!sel && /Inpaint/i.test(sel.textContent || '');
+    btn.style.display = onInpaint ? 'none' : '';
+  }
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.closest && e.target.closest('#main_tabs [role="tab"]')) setTimeout(syncGenerateButton, 0);
+  }, true);
+  new MutationObserver(function () { syncGenerateButton(); })
+    .observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['aria-selected'] });
+  syncGenerateButton();
+  window.__jugLightbox = { open: open, close: close, openClassic: openClassic, syncGenerateButton: syncGenerateButton };
+})();
+</script>
+"""
+
+    with gr.Blocks(
+        title="Juggernaut Studio",
+        css=GALLERY_CSS,
+        head=LIGHTBOX_HEAD,
+        delete_cache=(
+            600,
+            7200,
+        ),
+    ) as demo:
+
+        gr.Markdown(
+            "# Juggernaut Studio\n"
+            "### Photorealistic SDXL image generation • "
+            "Juggernaut Ragnarok · RealVisXL · CyberRealistic • "
+            "Bangla/English prompts • Hires Refine • Inpainting"
+        )
+
+        with gr.Row(elem_id="desktop_workspace"):
+
+            with gr.Column(scale=5, elem_id="desktop_controls"):
+                mode = gr.Radio(
+                    choices=[
+                        "Fast",
+                        "Highest Quality",
+                        "Ultra Realistic",
+                    ],
+                    value="Fast",
+                    label="Generation Mode",
+                    info=(
+                        "Ultra Realistic = Highest Quality + "
+                        "Hires Refine + Realism preset (~45s/image)"
+                    ),
+                )
+
+                gpu_choice = gr.Dropdown(
+                    choices=list(GPU_OPTIONS.keys()),
+                    value="L4 | 24 GB | $0.80/h",
+                    label="GPU",
+                    interactive=True,
+                )
+
+                model_choice = gr.Dropdown(
+                    choices=list(MODEL_REGISTRY.keys()),
+                    value=DEFAULT_MODEL_NAME,
+                    label="Model",
+                    info=(
+                        "SDXL checkpoint. Switching takes ~10–20 s the first time; "
+                        "later images with the same model start instantly."
+                    ),
+                    interactive=True,
+                )
+
+                sampler = gr.Dropdown(
+                    choices=[
+                        "DPM++ 2M SDE Karras",
+                        "DPM++ 2M Karras",
+                        "DPM++ 2M SDE",
+                        "DPM++ 2M",
+                        "Euler",
+                        "Euler a",
+                    ],
+                    value="DPM++ 2M SDE Karras",
+                    label="Sampler / Scheduler",
+                    interactive=True,
+                )
+
+                auto_translate = gr.Checkbox(
+                    value=True,
+                    label="Auto Translate Bangla → English",
+                    info=(
+                        "Bangla prompts are translated to English with Gemini and "
+                        "expanded into a photorealistic prompt; "
+                        "English prompts are left unchanged."
+                    ),
+                )
+
+                realism_preset = gr.Checkbox(
+                    value=False,
+                    label="Realism Preset",
+                    info=(
+                        "Adds RAW-photo / natural-skin terms to the prompt and "
+                        "cgi / plastic / airbrushed to the negative prompt"
+                    ),
+                )
+
+                with gr.Tabs(elem_id="main_tabs") as main_tabs:
+                    with gr.Tab("✨ Generate", id="tab_generate"):
+                        prompt = gr.Textbox(
+                            label="Prompt",
+                            lines=6,
+                            placeholder="Describe the image...",
+                            elem_id="prompt_box",
+                        )
+
+                        negative_prompt = gr.Textbox(
+                            label="Negative Prompt",
+                            lines=3,
+                            value="",
+                            elem_id="negative_box",
+                        )
+
+                        with gr.Accordion(
+                            "Advanced Generation Settings",
+                            open=False,
+                        ):
+
+                            aspect_ratio = gr.Radio(
+                                choices=[
+                                    "Custom",
+                                    "Portrait 3:4",
+                                    "Square 1:1",
+                                    "Landscape 4:3",
+                                ],
+                                value="Custom",
+                                label="Aspect Ratio Shortcut",
+                                info=(
+                                    "Keeps approximately the current pixel workload. "
+                                    "You can still edit Width/Height manually."
+                                ),
+                            )
+
+                            swap_dimensions_button = gr.Button(
+                                "↔ Swap Width / Height",
+                                variant="secondary",
+                            )
+
+                            with gr.Row():
+
+                                width = gr.Number(
+                                    value=768,
+                                    precision=0,
+                                    minimum=256,
+                                    maximum=1536,
+                                    label="Width",
+                                )
+
+                                height = gr.Number(
+                                    value=1024,
+                                    precision=0,
+                                    minimum=256,
+                                    maximum=1536,
+                                    label="Height",
+                                )
+
+                            with gr.Row():
+
+                                main_steps = gr.Number(
+                                    value=20,
+                                    precision=0,
+                                    minimum=1,
+                                    maximum=100,
+                                    label="Main Steps",
+                                )
+
+                                cfg = gr.Number(
+                                    value=3.5,
+                                    precision=2,
+                                    minimum=1.0,
+                                    maximum=15.0,
+                                    label="CFG Scale",
+                                )
+
+                            with gr.Row():
+
+                                use_fixed_vae = gr.Checkbox(
+                                    value=False,
+                                    visible=False,
+                                    label="VAE fp16-fix",
+                                    info="Alternative VAE for colour/contrast and minor artifacts",
+                                )
+                                hires_refine = gr.Checkbox(
+                                    value=False,
+                                    label="Hires Refine",
+                                    info=(
+                                        "After upscaling, re-renders skin, hair and fabric "
+                                        "texture with the model (slower, more realistic)"
+                                    ),
+                                )
+                                refine_strength = gr.Slider(
+                                    minimum=0.10,
+                                    maximum=0.60,
+                                    step=0.05,
+                                    value=0.30,
+                                    label="Refine Strength",
+                                    info="0.25–0.35 recommended",
+                                )
+                                refine_steps = gr.Slider(
+                                    minimum=6,
+                                    maximum=30,
+                                    step=1,
+                                    value=12,
+                                    label="Refine Steps",
+                                )
+                                upscale_factor = gr.Number(
+                                    value=1.0,
+                                    precision=2,
+                                    minimum=1.0,
+                                    maximum=4.0,
+                                    label="Upscale ×",
+                                    info="1.0 = off",
+                                )
+
+                                detail_steps = gr.Number(
+                                    value=8,
+                                    precision=0,
+                                    minimum=1,
+                                    maximum=50,
+                                    label="Detailer Steps",
+                                )
+
+                        previous_mode_state = gr.State(value=mode.value)
+
+                        mode.change(
+                            fn=apply_preset,
+                            inputs=[mode, previous_mode_state, hires_refine, realism_preset],
+                            outputs=[
+                                width,
+                                height,
+                                main_steps,
+                                cfg,
+                                upscale_factor,
+                                detail_steps,
+                                hires_refine,
+                                realism_preset,
+                                previous_mode_state,
+                            ],
+                            queue=False,
+                        )
+
+                        aspect_ratio.input(
+                            fn=apply_aspect_shortcut,
+                            inputs=[
+                                aspect_ratio,
+                                width,
+                                height,
+                            ],
+                            outputs=[
+                                width,
+                                height,
+                            ],
+                            queue=False,
+                        )
+
+                        swap_dimensions_button.click(
+                            fn=swap_width_height,
+                            inputs=[
+                                width,
+                                height,
+                                aspect_ratio,
+                            ],
+                            outputs=[
+                                width,
+                                height,
+                                aspect_ratio,
+                            ],
+                            queue=False,
+                        )
+
+                        width.input(
+                            fn=reset_aspect_shortcut,
+                            inputs=None,
+                            outputs=aspect_ratio,
+                            queue=False,
+                        )
+
+                        height.input(
+                            fn=reset_aspect_shortcut,
+                            inputs=None,
+                            outputs=aspect_ratio,
+                            queue=False,
+                        )
+
+                        mode.change(
+                            fn=reset_aspect_shortcut,
+                            inputs=None,
+                            outputs=aspect_ratio,
+                            queue=False,
+                        )
+
+                        with gr.Row():
+
+                            seed = gr.Number(
+                                value=-1,
+                                precision=0,
+                                label="Seed (-1 = Random)",
+                            )
+
+                            image_count = gr.Slider(
+                                minimum=1,
+                                maximum=4,
+                                value=2,
+                                step=1,
+                                label="Number of Images",
+                            )
+
+                        gr.Markdown("## Detailer")
+
+                        with gr.Row():
+
+                            face_detailer = gr.Checkbox(
+                                value=True,
+                                label="Face Detailer",
+                            )
+
+                            hand_detailer = gr.Checkbox(
+                                value=False,
+                                label="Hand Detailer",
+                            )
+
+                        face_prompt = gr.Textbox(
+                            label="Face Detail Prompt",
+                            lines=2,
+                            elem_id="face_prompt_box",
+                            value=(
+                                "realistic youthful adult face, "
+                                "neutral natural skin tone, "
+                                "fine pores, subtle skin microtexture, "
+                                "realistic eyes, natural lips, "
+                                "minimal makeup, "
+                                "true-to-life photography"
+                            ),
+                        )
+
+                        hand_prompt = gr.Textbox(
+                            label="Hand Detail Prompt",
+                            lines=2,
+                            elem_id="hand_prompt_box",
+                            visible=False,
+                            value=(
+                                "realistic human hands, "
+                                "five natural fingers, "
+                                "correct hand anatomy, "
+                                "natural skin texture"
+                            ),
+                        )
+
+                        with gr.Row():
+
+                            face_confidence = gr.Slider(
+                                0.10,
+                                0.90,
+                                value=0.30,
+                                step=0.05,
+                                label="Face Confidence",
+                            )
+
+                            hand_confidence = gr.Slider(
+                                0.10,
+                                0.90,
+                                value=0.30,
+                                step=0.05,
+                                label="Hand Confidence",
+                                visible=False,
+                            )
+
+                        detail_strength = gr.Slider(
+                            0.10,
+                            0.50,
+                            value=0.20,
+                            step=0.05,
+                            label="Detailer Strength",
+                        )
+
+                        face_detailer.change(
+                            fn=toggle_face_detailer_controls,
+                            inputs=face_detailer,
+                            outputs=[
+                                face_prompt,
+                                face_confidence,
+                            ],
+                            queue=False,
+                        )
+
+                        hand_detailer.change(
+                            fn=toggle_hand_detailer_controls,
+                            inputs=hand_detailer,
+                            outputs=[
+                                hand_prompt,
+                                hand_confidence,
+                            ],
+                            queue=False,
+                        )
+
+                    with gr.Tab("🖌️ Inpaint", id="tab_inpaint"):
+                        gr.Markdown(
+                            "Upload an image **or** select one in the gallery and send it here → "
+                            "paint the area to change with the brush → describe what should appear there → **Inpaint**. "
+                            "Only the painted area is regenerated; the rest of the image stays pixel-identical. "
+                            "Results appear in *Generated Images* (same download / zoom viewer). "
+                            "Model, GPU, Sampler, Auto Translate and Realism Preset come from the settings above."
+                        )
+                        inpaint_editor = gr.ImageEditor(
+                            label="Image + mask (draw with the brush)",
+                            type="pil",
+                            sources=["upload", "clipboard"],
+                            brush=gr.Brush(
+                                colors=["#ffffff"],
+                                default_color="#ffffff",
+                                color_mode="fixed",
+                                default_size=40,
+                            ),
+                            eraser=gr.Eraser(default_size=40),
+                            layers=True,
+                            transforms=[],
+                            height=640,
+                            elem_id="inpaint_editor",
+                        )
+                        send_to_inpaint = gr.Button(
+                            "⬆ Send selected gallery image to Inpaint",
+                            size="sm",
+                        )
+                        inpaint_prompt = gr.Textbox(
+                            label="Inpaint Prompt (Bangla / English)",
+                            lines=3,
+                            placeholder="Describe what should appear in the painted area...",
+                            elem_id="inpaint_prompt_box",
+                        )
+                        inpaint_negative = gr.Textbox(
+                            label="Inpaint Negative Prompt",
+                            lines=2,
+                            elem_id="inpaint_negative_box",
+                        )
+                        inpaint_strength = gr.Slider(
+                            minimum=0.2,
+                            maximum=1.0,
+                            step=0.05,
+                            value=0.75,
+                            label="Strength",
+                            info="0.35–0.5 = change colour/texture (keeps shape) · 0.75–1.0 = new object/content",
+                        )
+                        with gr.Row():
+                            inpaint_blur = gr.Slider(
+                                minimum=0, maximum=48, step=1, value=12,
+                                label="Mask Blur (px)",
+                            )
+                            inpaint_padding = gr.Slider(
+                                minimum=0, maximum=256, step=8, value=64,
+                                label="Context Padding (px)",
+                            )
+                        with gr.Row():
+                            inpaint_steps = gr.Number(
+                                value=34, precision=0, minimum=8, maximum=60,
+                                label="Steps",
+                            )
+                            inpaint_cfg = gr.Number(
+                                value=4.0, precision=1, minimum=1.0, maximum=15.0,
+                                label="CFG",
+                            )
+                        with gr.Row():
+                            inpaint_seed = gr.Number(
+                                value=-1, precision=0, label="Seed (-1 = Random)",
+                            )
+                            inpaint_count = gr.Slider(
+                                minimum=1, maximum=4, step=1, value=1,
+                                label="Variations",
+                            )
+                        with gr.Row():
+                            inpaint_refine = gr.Checkbox(
+                                value=False,
+                                label="Hires Refine (painted area only)",
+                            )
+                            inpaint_refine_strength = gr.Slider(
+                                minimum=0.1, maximum=0.6, step=0.05, value=0.25,
+                                label="Refine Strength",
+                            )
+                        inpaint_button = gr.Button(
+                            "🖌️ Inpaint",
+                            variant="primary",
+                            elem_id="inpaint_button",
+                        )
+                        inpaint_progress = gr.HTML(
+                            value="",
+                            elem_id="inpaint_progress",
+                        )
+
+            with gr.Column(scale=7, elem_id="desktop_output"):
+                generate_button = gr.Button(
+                    "Generate",
+                    variant="primary",
+                    elem_id="generate_button",
+                )
+
+                progress_display = gr.HTML(
+                    value=""
+                )
+
+                gallery = gr.Gallery(
+                    label="Generated Images",
+                    columns=2,
+                    height="auto",
+                    object_fit="contain",
+                    format="png",
+                    type="filepath",
+                    interactive=False,
+                    show_download_button=False,
+                    elem_id="generated_gallery",
+                )
+
+                gr.Markdown(
+                    "Click an image to open the viewer (zoom, download original). "
+                    "Or select one and use the button below to download its original PNG."
+                )
+
+                download_original = gr.DownloadButton(
+                    label="Download Selected Original PNG",
+                    value=None,
+                    interactive=False,
+                    elem_id="download_original_btn",
+                )
+
+                # Hidden (CSS) file component: renders an <a href> to the
+                # selected original PNG so the desktop lightbox can load it.
+                original_file = gr.File(
+                    label="original",
+                    value=None,
+                    interactive=False,
+                    elem_id="original_file_link",
+                )
+
+                # Desktop-only: opens the custom lightbox (zoom + original download).
+                lightbox_open = gr.Button(
+                    "🖼 Classic Preview (Gradio viewer)",
+                    elem_id="lightbox_open_btn",
+                    size="sm",
+                )
+
+                generation_info = gr.Textbox(
+                    label="Used Seeds / Actual Settings",
+                    lines=4,
+                    max_lines=30,
+                    elem_id="generation_info_box"
+                )
+
+
+
+        send_to_inpaint.click(
+            fn=send_original_to_inpaint,
+            inputs=original_file,
+            outputs=inpaint_editor,
+            queue=False,
+        )
+
+        # Shrink big uploads/pastes right away (mobile photos are 3000-4000 px).
+        inpaint_editor.upload(
+            fn=shrink_editor_value,
+            inputs=inpaint_editor,
+            outputs=inpaint_editor,
+            queue=False,
+        )
+
+        inpaint_button.click(
+            fn=inpaint_stream,
+            inputs=[
+                inpaint_editor,
+                inpaint_prompt,
+                inpaint_negative,
+                inpaint_strength,
+                inpaint_blur,
+                inpaint_padding,
+                inpaint_steps,
+                inpaint_cfg,
+                inpaint_seed,
+                inpaint_count,
+                inpaint_refine,
+                inpaint_refine_strength,
+                gpu_choice,
+                sampler,
+                auto_translate,
+                realism_preset,
+                model_choice,
+            ],
+            outputs=[
+                gallery,
+                generation_info,
+                progress_display,
+                inpaint_progress,
+            ],
+            concurrency_limit=1,
+            show_progress="minimal",
+        )
+
+        def selected_original_download_both(
+            request: gr.Request,
+            evt: gr.SelectData,
+        ):
+            path = selected_original_download(request, evt)
+            return gr.DownloadButton(value=path, interactive=bool(path)), path
+
+        gallery.select(
+            fn=selected_original_download_both,
+            inputs=None,
+            outputs=[download_original, original_file],
+            queue=False,
+        )
+
+        lightbox_open.click(
+            fn=None,
+            inputs=None,
+            outputs=None,
+            js="() => { if (window.__jugLightbox) { window.__jugLightbox.openClassic(); } }",
+        )
+
+        generate_button.click(
+            fn=generate_stream,
+            inputs=[
+                prompt,
+                negative_prompt,
+                mode,
+                gpu_choice,
+                sampler,
+                auto_translate,
+                width,
+                height,
+                main_steps,
+                cfg,
+                upscale_factor,
+                detail_steps,
+                seed,
+                image_count,
+                face_detailer,
+                face_prompt,
+                face_confidence,
+                hand_detailer,
+                hand_prompt,
+                hand_confidence,
+                detail_strength,
+                hires_refine,
+                refine_strength,
+                refine_steps,
+                realism_preset,
+                use_fixed_vae,
+                model_choice,
+            ],
+            outputs=[
+                gallery,
+                generation_info,
+                progress_display,
+            ],
+            concurrency_limit=1,
+            show_progress="minimal",
+        )
+
+        demo.queue(
+            default_concurrency_limit=1
+        )
+
+
+    # ========================================================
+    # HTTP BASIC AUTH
+    # ========================================================
+
+    fastapi_app = FastAPI()
+
+    @fastapi_app.middleware("http")
+    async def basic_auth(
+        request: Request,
+        call_next,
+    ):
+
+        header = request.headers.get(
+            "authorization",
+            "",
+        )
+
+        valid = False
+
+        if header.startswith("Basic "):
+
+            try:
+
+                decoded = (
+                    base64.b64decode(
+                        header[6:]
+                    )
+                    .decode("utf-8")
+                )
+
+                username, password = (
+                    decoded.split(":", 1)
+                )
+
+                valid = (
+                    secrets.compare_digest(
+                        username,
+                        UI_USER,
+                    )
+                    and
+                    secrets.compare_digest(
+                        password,
+                        UI_PASSWORD,
+                    )
+                )
+
+            except Exception:
+                valid = False
+
+        if not valid:
+
+            return Response(
+                status_code=401,
+                headers={
+                    "WWW-Authenticate":
+                    'Basic realm="Juggernaut Studio"'
+                },
+            )
+
+        return await call_next(request)
+
+    return gr.mount_gradio_app(
+        fastapi_app,
+        demo,
+        path="/",
+        show_error=True,
+    )
