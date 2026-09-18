@@ -134,7 +134,7 @@ class GeminiCore:
             self.gemini_model = (model or "gemini-3.6-flash").strip()
         self.gemini_model_used = None
 
-    GEMINI_TIMEOUT_SECONDS = 20
+    GEMINI_TIMEOUT_SECONDS = 12
 
     # Tried in order; a model that is retired/404s is skipped automatically.
     GEMINI_FALLBACK_MODELS = (
@@ -200,40 +200,62 @@ class GeminiCore:
             f"{model}:generateContent"
         )
 
-        body = json.dumps(
-            {
-                "system_instruction": {
-                    "parts": [{"text": self.GEMINI_INSTRUCTIONS}]
-                },
-                "contents": [
-                    {
-                        "role": "user",
-                        "parts": [{"text": user_text}],
-                    }
-                ],
-                "generationConfig": {
-                    "temperature": 0.3,
-                    "maxOutputTokens": 1024,
-                    "responseMimeType": "application/json",
-                },
+        import urllib.error
+
+        def _body(disable_thinking):
+            generation_config = {
+                "temperature": 0.3,
+                "maxOutputTokens": 1024,
+                "responseMimeType": "application/json",
             }
-        ).encode("utf-8")
+            if disable_thinking:
+                # Gemini 2.5/3.x "flash" models think before answering; for a
+                # short translation that costs 20-60 s. Turn it off.
+                generation_config["thinkingConfig"] = {"thinkingBudget": 0}
+            return json.dumps(
+                {
+                    "system_instruction": {
+                        "parts": [{"text": self.GEMINI_INSTRUCTIONS}]
+                    },
+                    "contents": [
+                        {
+                            "role": "user",
+                            "parts": [{"text": user_text}],
+                        }
+                    ],
+                    "generationConfig": generation_config,
+                }
+            ).encode("utf-8")
 
-        request = urllib.request.Request(
-            url,
-            data=body,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "x-goog-api-key": self.gemini_key,
-            },
-        )
+        def _call(disable_thinking):
+            request = urllib.request.Request(
+                url,
+                data=_body(disable_thinking),
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": self.gemini_key,
+                },
+            )
+            with urllib.request.urlopen(
+                request,
+                timeout=self.GEMINI_TIMEOUT_SECONDS,
+            ) as response:
+                return json.loads(response.read().decode("utf-8"))
 
-        with urllib.request.urlopen(
-            request,
-            timeout=self.GEMINI_TIMEOUT_SECONDS,
-        ) as response:
-            data = json.loads(response.read().decode("utf-8"))
+        try:
+            data = _call(True)
+        except urllib.error.HTTPError as error:
+            detail = ""
+            try:
+                detail = error.read().decode("utf-8", "replace")[:300]
+            except Exception:  # noqa: BLE001
+                pass
+            if error.code == 400 and "think" in detail.lower():
+                # Model does not accept thinkingConfig -> plain request.
+                data = _call(False)
+            else:
+                raise RuntimeError(f"HTTP {error.code}: {detail}") from error
 
         text = (
             data["candidates"][0]["content"]["parts"][0]["text"]
@@ -2568,6 +2590,12 @@ def web():
         api_key=_tr_os.environ.get("GEMINI_API_KEY", ""),
         model=_tr_os.environ.get("GEMINI_MODEL", "gemini-3.6-flash"),
     )
+    print(
+        "APERTURE_TRANSLATE direct gemini: "
+        f"{'on' if _gemini_local.gemini_key else 'OFF (no GEMINI_API_KEY in web container)'} "
+        f"model={_gemini_local.gemini_model}",
+        flush=True,
+    )
 
     def _translate_fields_fast(prompt, negative_prompt, face_prompt, hand_prompt, style_hint=""):
         fields = {
@@ -2599,7 +2627,8 @@ def web():
                     result["negative_prompt"],
                     result["face_prompt"],
                     result["hand_prompt"],
-                    f"Gemini ({_gemini_local.gemini_model_used})",
+                    f"Gemini ({_gemini_local.gemini_model_used}) · direct · "
+                    f"{_tr_time.monotonic() - started:.1f} s",
                 )
             except Exception as error:  # noqa: BLE001
                 print(
@@ -2607,9 +2636,16 @@ def web():
                     f"{error!r}",
                     flush=True,
                 )
-        return translator.translate_fields.remote(
+        started = _tr_time.monotonic()
+        remote = translator.translate_fields.remote(
             prompt, negative_prompt, face_prompt, hand_prompt, style_hint=style_hint
         )
+        remote = tuple(remote)
+        if len(remote) > 4:
+            remote = remote[:4] + (
+                f"{remote[4]} · remote container · {_tr_time.monotonic() - started:.1f} s",
+            )
+        return remote
 
     GPU_OPTIONS = {
         "L4 | 24 GB | $0.80/h": "L4",
