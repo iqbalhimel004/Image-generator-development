@@ -1,69 +1,19 @@
-### run 35374140044 · Fri Sep 18 17:24:35 UTC 2026 · # JOB 56b: [B] READ-ONLY cold-start diagnosis (no deploy). Measures cold/warm generation via with_options variant (web path) and plain Model, captures container logs. A untouched.
-== deploy history (most recent first) ==
-┏━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━┓
-┃ Version ┃ Time deployed        ┃ Client ┃ Deployed by    ┃ Commit   ┃
-┡━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━┩
-│ v37     │ 2026-09-18 16:40 UTC │ 1.5.5  │ iqbal-himel018 │ 70ac3f8* │
-│ v36     │ 2026-09-18 16:33 UTC │ 1.5.5  │ iqbal-himel018 │ 03a8db6* │
-│ v35     │ 2026-09-18 15:52 UTC │ 1.5.5  │ iqbal-himel018 │ 4816b8e* │
-│ v34     │ 2026-09-18 15:34 UTC │ 1.5.5  │ iqbal-himel018 │ 8a46ad1* │
-│ v33     │ 2026-09-18 15:13 UTC │ 1.5.5  │ iqbal-himel018 │ d76651c* │
-│ v32     │ 2026-09-18 15:06 UTC │ 1.5.5  │ iqbal-himel018 │ 6f6fb6c* │
-│ v31     │ 2026-09-18 14:59 UTC │ 1.5.5  │ iqbal-himel018 │ 69b993d* │
-│ v30     │ 2026-09-18 14:20 UTC │ 1.5.5  │ iqbal-himel018 │ dfed72c* │
-│ v29     │ 2026-09-18 14:12 UTC │ 1.5.5  │ iqbal-himel018 │ 82e6031* │
-│ v28     │ 2026-09-18 09:17 UTC │ 1.5.5  │ iqbal-himel018 │ 446eb8d* │
-│ v27     │ 2026-09-18 09:10 UTC │ 1.5.5  │ iqbal-himel018 │ e8cab7b* │
-│ v26     │ 2026-09-18 08:09 UTC │ 1.5.5  │ iqbal-himel018 │ cd16704* │
-│ v25     │ 2026-09-18 08:02 UTC │ 1.5.5  │ iqbal-himel018 │ bf8fe9f* │
-│ v24     │ 2026-09-17 21:28 UTC │ 1.5.5  │ iqbal-himel018 │ 1f496f1* │
-│ v23     │ 2026-09-17 20:57 UTC │ 1.5.5  │ iqbal-himel018 │ 00d05c3* │
-│ v22     │ 2026-09-17 20:45 UTC │ 1.5.5  │ iqbal-himel018 │ 72b6d3e* │
-│ v21     │ 2026-09-17 19:58 UTC │ 1.5.5  │ iqbal-himel018 │ 8bc18f1* │
-│ v20     │ 2026-09-17 15:06 UTC │ 1.5.5  │ iqbal-himel018 │ f0128f5* │
-│ v19     │ 2026-09-15 18:44 UTC │ 1.5.5  │ iqbal-himel018 │ 9490f00* │
-│ v18     │ 2026-09-15 18:03 UTC │ 1.5.5  │ iqbal-himel018 │ 3d9053d* │
-│ v17     │ 2026-09-15 17:49 UTC │ 1.5.5  │ iqbal-himel018 │ 3659791* │
-│ v16     │ 2026-09-15 17:03 UTC │ 1.5.5  │ iqbal-himel018 │ b551cbf* │
-== containers now ==
-                          Active Containers in environment:                     
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━
-┃ Container ID                  ┃ App ID                    ┃ App Name ┃ Start T
-┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━
-└───────────────────────────────┴───────────────────────────┴──────────┴────────
-== A) COLD via with_options (web path) ==
-=== [optcold] cold1 seed=1 768x1024 steps=8 cfg=3.5 up=1.0 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=Juggernaut XL Ragnarok
-
-INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 120.8}]
-A wall=121s
-== B) WARM via with_options ==
-
-INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 3.9}]
-B wall=4s
-== C) plain Model right after (is it the same container?) ==
-
-INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 123.5}]
-C wall=124s
-== containers after ==
-                                 Active Containers in environment:              
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━┳
-┃ Container ID                  ┃ App ID                    ┃ App Name         ┃
-┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━╇
-│ ta-01M2TRX9YFE0825BT3YC62F47R │ ap-L4Dce4S9kDiU4mEKgzaygb │ juggernaut-ragn… │
-│                               │                           │                  │
-│ ta-01M2TRSEX9ZNZRN4H29DGZ7AER │ ap-L4Dce4S9kDiU4mEKgzaygb │ juggernaut-ragn… │
-│                               │                           │                  │
-└───────────────────────────────┴───────────────────────────┴──────────────────┴
-stopping ta-01M2TRX9YFE0825BT3YC62F47R
-stopping ta-01M2TRSEX9ZNZRN4H29DGZ7AER
-== D) COLD via plain Model ==
-=== [plaincold] cold1 seed=1 768x1024 steps=8 cfg=3.5 up=1.0 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=Juggernaut XL Ragnarok
-
-INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 32.7}]
-D wall=33s
-== container logs: startup / snapshot lines ==
-== all STARTUP_TIMING lines ==
-== log line count: 119 ==
-stopping ta-01M2TS1FGA72EQD70MC157ZM9R
+### run 35375163633 · Fri Sep 18 17:34:57 UTC 2026 · # JOB 57: [B] READ-ONLY follow-up: does the with_options pool restore its snapshot on the 2nd cold start? + cold ready() timing. No deploy. A untouched.
+== A2) 2nd COLD via with_options (web path) ==
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 59.9}]
+A2 wall=60s
+stopping ta-01M2TSC9300WX8QKVNVDWCRF0R
+== E) cold ready() only, with_options pool ==
+ready() cold: 28.7s
+ready() warm: 0.13s
+== F) translator cold/warm ==
+translate cold: 8.0s engine=Gemini (gemini-3.5-flash-lite)
+translate warm: 3.8s
+== G) web container cold (HTTP) ==
+http 401 6110 ms
+http 401 268 ms
+stopping ta-01M2TSFPRWH2JS6HRH1QJKFDTR
+stopping ta-01M2TSFB0QMFD9E15MM8THP4KR
+stopping ta-01M2TSENFWDSJ7Z5PEZ21AZEBR
 done
 ### exit=0

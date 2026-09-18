@@ -1,0 +1,19 @@
+### run 35375163633 · Fri Sep 18 17:34:57 UTC 2026 · # JOB 57: [B] READ-ONLY follow-up: does the with_options pool restore its snapshot on the 2nd cold start? + cold ready() timing. No deploy. A untouched.
+== A2) 2nd COLD via with_options (web path) ==
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 59.9}]
+A2 wall=60s
+stopping ta-01M2TSC9300WX8QKVNVDWCRF0R
+== E) cold ready() only, with_options pool ==
+ready() cold: 28.7s
+ready() warm: 0.13s
+== F) translator cold/warm ==
+translate cold: 8.0s engine=Gemini (gemini-3.5-flash-lite)
+translate warm: 3.8s
+== G) web container cold (HTTP) ==
+http 401 6110 ms
+http 401 268 ms
+stopping ta-01M2TSFPRWH2JS6HRH1QJKFDTR
+stopping ta-01M2TSFB0QMFD9E15MM8THP4KR
+stopping ta-01M2TSENFWDSJ7Z5PEZ21AZEBR
+done
+### exit=0
