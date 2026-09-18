@@ -445,6 +445,7 @@ class BengaliTranslator:
                 fields["negative_prompt"].strip(),
                 fields["face_prompt"].strip(),
                 fields["hand_prompt"].strip(),
+                "none (already English)",
             )
 
         if self.gemini_key:
@@ -462,6 +463,7 @@ class BengaliTranslator:
                     result["negative_prompt"],
                     result["face_prompt"],
                     result["hand_prompt"],
+                    f"Gemini ({getattr(self, 'gemini_model_used', self.gemini_model)})",
                 )
             except Exception as error:  # noqa: BLE001
                 print(
@@ -481,6 +483,7 @@ class BengaliTranslator:
             self._translate_one(fields["negative_prompt"]),
             self._translate_one(fields["face_prompt"]),
             self._translate_one(fields["hand_prompt"]),
+            "opus-mt fallback (Gemini unavailable)",
         )
 
 
@@ -2760,19 +2763,22 @@ def web():
         eff_prompt = (inpaint_prompt or "").strip()
         eff_negative = (inpaint_negative or "").strip()
         info = ""
+        translator_engine = ""
         if bool(auto_translate) and (_has_bn(eff_prompt) or _has_bn(eff_negative)):
             yield _out(
                 gr.skip(),
                 "Translating Bangla prompt...",
                 progress_html(1, count, 0, "Bangla → English"),
             )
-            eff_prompt, eff_negative, _f, _h = translator.translate_fields.remote(
+            _tr = translator.translate_fields.remote(
                 eff_prompt,
                 eff_negative,
                 "",
                 "",
                 style_hint=(INPAINT_GEMINI_HINT if realism_preset else ""),
             )
+            eff_prompt, eff_negative, _f, _h = _tr[:4]
+            translator_engine = _tr[4] if len(_tr) > 4 else "unknown"
 
         if bool(realism_preset):
             eff_prompt = eff_prompt.rstrip(" .,;")
@@ -2788,6 +2794,7 @@ def web():
             "Inpaint Prompt Used:\n"
             f"{eff_prompt}"
             + (f"\n\nInpaint Negative Prompt:\n{eff_negative}" if eff_negative else "")
+            + (f"\n\nTranslator: {translator_engine}" if translator_engine else "")
         )
         yield _out(gr.skip(), info, progress_html(1, count, 0, "Preparing"))
 
@@ -3159,12 +3166,7 @@ def web():
                 ),
             )
 
-            (
-                effective_prompt,
-                effective_negative_prompt,
-                effective_face_prompt,
-                effective_hand_prompt,
-            ) = translator.translate_fields.remote(
+            _translation_result = translator.translate_fields.remote(
                 prompt,
                 negative_prompt or "",
                 face_prompt or "",
@@ -3172,6 +3174,17 @@ def web():
                 style_hint=(
                     REALISM_GEMINI_HINT if realism_preset else ""
                 ),
+            )
+            (
+                effective_prompt,
+                effective_negative_prompt,
+                effective_face_prompt,
+                effective_hand_prompt,
+            ) = _translation_result[:4]
+            translator_engine = (
+                _translation_result[4]
+                if len(_translation_result) > 4
+                else "unknown"
             )
 
             _timing_translation_seconds = (
@@ -3195,6 +3208,8 @@ def web():
                     "\n\nEnglish Negative Prompt:\n"
                     f"{effective_negative_prompt}"
                 )
+
+            generation_info += f"\n\nTranslator: {translator_engine}"
 
             yield (
                 gr.skip(),
@@ -3836,9 +3851,18 @@ def web():
     }
 
 
-    def apply_preset(selected_mode):
+    def apply_preset(selected_mode, previous_mode, current_hires, current_realism):
 
         preset = PRESETS[selected_mode]
+
+        # Realism Preset / Hires Refine: only "Ultra Realistic" forces them on.
+        # Leaving Ultra undoes that force; any other switch keeps the user's choice.
+        if selected_mode == "Ultra Realistic":
+            hires_value, realism_value = True, True
+        elif previous_mode == "Ultra Realistic":
+            hires_value, realism_value = preset["hires_refine"], preset["realism_preset"]
+        else:
+            hires_value, realism_value = bool(current_hires), bool(current_realism)
 
         return (
             preset["width"],
@@ -3847,8 +3871,9 @@ def web():
             preset["cfg"],
             preset["upscale"],
             preset["detail_steps"],
-            preset["hires_refine"],
-            preset["realism_preset"],
+            hires_value,
+            realism_value,
+            selected_mode,
         )
 
 
@@ -4186,9 +4211,15 @@ def web():
         #jug-lightbox .jl-bar button { padding: 8px 10px; font-size: 12px; }
         #jug-lightbox .jl-nav { width: 40px; height: 40px; opacity: .6; }
         #jug-lightbox .jl-foot { font-size: 11px; }
+        #jug-lightbox .jl-hint-desk { display: none; }
+        #jug-lightbox .jl-hint-touch { display: inline; }
     }
     #jug-lightbox .jl-stage img { touch-action: none; }
     #original_file_link { display: none !important; }
+    /* (#4) while a result is still streaming in, Gradio briefly renders a broken
+       <img> with its alt text; keep that flash invisible. */
+    #generated_gallery .thumbnail-item img,
+    #generated_gallery .preview img { color: transparent !important; font-size: 0 !important; }
     /* ---- (2) custom lightbox ---- */
     #jug-lightbox {
         position: fixed; inset: 0; z-index: 100000;
@@ -4226,6 +4257,7 @@ def web():
     #jug-lightbox .jl-nav:hover { opacity: 1; background: rgba(0,0,0,0.7); }
     #jug-lightbox .jl-prev { left: 16px; } #jug-lightbox .jl-next { right: 16px; }
     #jug-lightbox .jl-foot { flex: 0 0 30px; font-size: 12px; opacity: .7; text-align: center; padding: 6px; }
+    #jug-lightbox .jl-hint-touch { display: none; }
     """
 
     LIGHTBOX_HEAD = r"""
@@ -4265,7 +4297,10 @@ def web():
         '<button class="jl-close" title="Close (Esc)">&#x2715; Close</button>' +
       '</div>' +
       '<div class="jl-stage"><button class="jl-nav jl-prev">&#8249;</button><img alt=""><button class="jl-nav jl-next">&#8250;</button></div>' +
-      '<div class="jl-foot">Wheel / click = zoom &nbsp;•&nbsp; drag = pan &nbsp;•&nbsp; &larr; &rarr; = prev/next &nbsp;•&nbsp; Esc = close</div>';
+      '<div class="jl-foot">' +
+        '<span class="jl-hint-desk">Wheel / click = zoom &nbsp;•&nbsp; drag = pan &nbsp;•&nbsp; &larr; &rarr; = prev/next &nbsp;•&nbsp; Esc = close</span>' +
+        '<span class="jl-hint-touch">Pinch / double-tap = zoom &nbsp;•&nbsp; drag = pan &nbsp;•&nbsp; swipe = prev/next</span>' +
+      '</div>';
     document.body.appendChild(box);
     img = q('img', box); title = q('.jl-title', box); foot = q('.jl-foot', box); zoomBtn = q('.jl-zoom', box);
     var stage = q('.jl-stage', box);
@@ -4624,7 +4659,7 @@ def web():
                                     step=0.05,
                                     value=0.30,
                                     label="Refine Strength",
-                                    info="0.25–0.35 is safe; higher values start changing the image",
+                                    info="0.25–0.35 recommended",
                                 )
                                 refine_steps = gr.Slider(
                                     minimum=6,
@@ -4639,10 +4674,7 @@ def web():
                                     minimum=1.0,
                                     maximum=4.0,
                                     label="Upscale ×",
-                                    info=(
-                                        "1.0 = off; e.g. "
-                                        "1.25, 1.4, 1.5, 2.0"
-                                    ),
+                                    info="1.0 = off",
                                 )
 
                                 detail_steps = gr.Number(
@@ -4653,9 +4685,11 @@ def web():
                                     label="Detailer Steps",
                                 )
 
+                        previous_mode_state = gr.State(value=mode.value)
+
                         mode.change(
                             fn=apply_preset,
-                            inputs=mode,
+                            inputs=[mode, previous_mode_state, hires_refine, realism_preset],
                             outputs=[
                                 width,
                                 height,
@@ -4665,6 +4699,7 @@ def web():
                                 detail_steps,
                                 hires_refine,
                                 realism_preset,
+                                previous_mode_state,
                             ],
                             queue=False,
                         )
@@ -4946,6 +4981,7 @@ def web():
                 download_original = gr.DownloadButton(
                     label="Download Selected Original PNG",
                     value=None,
+                    interactive=False,
                     elem_id="download_original_btn",
                 )
 
@@ -5025,7 +5061,7 @@ def web():
             evt: gr.SelectData,
         ):
             path = selected_original_download(request, evt)
-            return path, path
+            return gr.DownloadButton(value=path, interactive=bool(path)), path
 
         gallery.select(
             fn=selected_original_download_both,
