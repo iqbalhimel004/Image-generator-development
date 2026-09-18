@@ -3855,6 +3855,12 @@ def web():
 
         preset = PRESETS[selected_mode]
 
+        # Duplicate / no-op event (same mode again): change nothing. Gradio's Radio
+        # may fire `change` twice per click and the second call carries stale
+        # checkbox values, so returning them would undo the first call.
+        if previous_mode == selected_mode:
+            return tuple([gr.update()] * 8) + (selected_mode,)
+
         # Realism Preset / Hires Refine: only "Ultra Realistic" forces them on.
         # Leaving Ultra undoes that force; any other switch keeps the user's choice.
         if selected_mode == "Ultra Realistic":
@@ -4520,7 +4526,11 @@ def web():
                display: grid; place-items: center; color: #1a1200; font-size: 20px; font-weight: 700; }
     .st-name { font-size: 20px; font-weight: 700; color: #e7eaf0; letter-spacing: .2px; line-height: 1.2; }
     .st-sub { font-size: 12.5px; color: #8b93a7; margin-top: 2px; }
-    #hdr_model, #hdr_gpu { flex: 0 0 auto !important; }
+    #studio_header { display: flex !important; flex-wrap: nowrap !important; }
+    #studio_header > .form { display: flex !important; flex-direction: row !important; flex: 0 0 auto !important;
+                             gap: 8px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+    #hdr_model, #hdr_gpu { flex: 0 0 auto !important; width: auto !important; }
+    #hdr_model .block, #hdr_gpu .block { padding: 0 !important; background: transparent !important; border: 0 !important; }
     #hdr_model .wrap-inner, #hdr_gpu .wrap-inner { border-radius: 999px !important; }
     #hdr_model label > span, #hdr_gpu label > span { font-size: 11px !important; text-transform: uppercase; letter-spacing: .3px; }
 
@@ -4551,9 +4561,10 @@ def web():
         #generated_gallery .grid-wrap { min-height: 500px !important; }
     }
     @media (max-width: 899px) {
-        #studio_header { flex-wrap: wrap !important; }
+        #studio_header { flex-wrap: wrap !important; display: flex !important; }
         #studio_brand { flex: 1 1 100% !important; }
         .st-sub { display: none; }
+        #studio_header > .form { flex: 1 1 100% !important; }
         #hdr_model, #hdr_gpu { flex: 1 1 45% !important; min-width: 0 !important; }
     }
     """
@@ -4686,10 +4697,7 @@ def web():
                             ],
                             value="Fast",
                             label="Mode",
-                            info=(
-                                "Fast ≈ 12 s · 768×1024  |  Highest Quality ≈ 30 s · 832×1216 ×1.5  |  "
-                                "Ultra Realistic ≈ 45 s · + Hires Refine + Realism preset"
-                            ),
+                            info="Fast ≈ 12 s  ·  Highest Quality ≈ 30 s  ·  Ultra Realistic ≈ 45 s (HQ + Hires Refine + Realism preset)",
                             elem_id="mode_radio",
                         )
 
