@@ -1,13 +1,17 @@
-### run 35328679663 · Fri Sep 18 09:17:20 UTC 2026 · # JOB 45: [B] golden backup -> deploy (lightbox mobile CSS moved to unscoped <style> in head; Gradio scoped @media never applied) -> stop containers. A untouched.
-downloaded 1 files from juggernaut-models:/juggernaut_app.py
-  FILE           132  golden/stable-2026-09-18_09-17-20/RESTORE_POINT.txt
-  FILE        165736  golden/stable-2026-09-18_09-17-20/juggernaut_app.py
+### run 35354398278 · Fri Sep 18 14:08:44 UTC 2026 · # JOB 46: [B] OFFLINE UI BUILD TEST ONLY (no deploy) — Aperture Studio layout vs previous UI. A untouched.
+gradio 5.49.1 python 3.11.16
 syntax OK
-✓ App deployed in 2.341s! 🎉
-
-View Deployment: 
-https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
-✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
-stopping ta-01M2SWQFYEBDGN6T02MTH09VYR
+/home/runner/work/Image-generator-development/Image-generator-development/tools/ui_build_test.py:36: DeprecationError: 2026-08-26: `Function.get_raw_f` is deprecated and will be removed in `modal` version 1.6.0
+  raw = raw() if raw else fn.local
+/home/runner/work/Image-generator-development/Image-generator-development/tools/ui_build_test.py:36: DeprecationError: 2026-08-26: `Function.get_raw_f` is deprecated and will be removed in `modal` version 1.6.0
+  raw = raw() if raw else fn.local
+new /
+components=96 dependencies=14 title='Aperture Studio'
+elem_ids: acc_advanced, acc_detailer, acc_settings, chip_realism, chip_translate, desktop_controls, desktop_output, desktop_workspace, download_original_btn, face_prompt_box, gallery_actions, generate_button, generated_gallery, generation_info_box, hand_prompt_box, hdr_gpu, hdr_model, inpaint_button, inpaint_editor, inpaint_help, inpaint_negative_box, inpaint_progress, inpaint_prompt_box, lightbox_open_btn, main_tabs, mode_radio, negative_box, original_file_link, progress_display, prompt_box, prompt_chips, studio_brand, studio_header
+wiring: [["apply_aspect_shortcut", 3, 2], ["apply_preset", 4, 9], ["generate_stream", 27, 3], ["inpaint_stream", 17, 4], ["js-only", 0, 0], ["reset_aspect_shortcut", 0, 1], ["reset_aspect_shortcut", 0, 1], ["reset_aspect_shortcut", 0, 1], ["selected_original_download_both", 0, 2], ["send_original_to_inpaint", 1, 1], ["shrink_editor_value", 1, 1], ["swap_width_height", 3, 3], ["toggle_face_detailer_controls", 1, 2], ["toggle_hand_detailer_controls", 1, 2]]
+new /
+wiring identical to baseline ✓
+UI_BUILD_TEST PASS
+test exit=0
 done
 ### exit=0
