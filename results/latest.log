@@ -1,4 +1,4 @@
-### run 35373385224 · Fri Sep 18 17:17:05 UTC 2026 · # JOB 56: [B] READ-ONLY cold-start diagnosis (no deploy). Measures cold/warm generation via with_options variant (web path) and plain Model, captures container logs. A untouched.
+### run 35374140044 · Fri Sep 18 17:24:35 UTC 2026 · # JOB 56b: [B] READ-ONLY cold-start diagnosis (no deploy). Measures cold/warm generation via with_options variant (web path) and plain Model, captures container logs. A untouched.
 == deploy history (most recent first) ==
 ┏━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━┓
 ┃ Version ┃ Time deployed        ┃ Client ┃ Deployed by    ┃ Commit   ┃
@@ -32,31 +32,38 @@
 ┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━
 └───────────────────────────────┴───────────────────────────┴──────────┴────────
 == A) COLD via with_options (web path) ==
-Traceback (most recent call last):
-  File "/home/runner/work/Image-generator-development/Image-generator-development/tools/bench.py", line 15, in <module>
-ModuleNotFoundError: No module named 'PIL'
-A wall=1s
+=== [optcold] cold1 seed=1 768x1024 steps=8 cfg=3.5 up=1.0 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=Juggernaut XL Ragnarok
+
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 120.8}]
+A wall=121s
 == B) WARM via with_options ==
-    from PIL import Image
-ModuleNotFoundError: No module named 'PIL'
-B wall=0s
+
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 3.9}]
+B wall=4s
 == C) plain Model right after (is it the same container?) ==
-    from PIL import Image
-ModuleNotFoundError: No module named 'PIL'
-C wall=0s
+
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 123.5}]
+C wall=124s
 == containers after ==
-                          Active Containers in environment:                     
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━
-┃ Container ID                  ┃ App ID                    ┃ App Name ┃ Start T
-┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━
-└───────────────────────────────┴───────────────────────────┴──────────┴────────
+                                 Active Containers in environment:              
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━┳
+┃ Container ID                  ┃ App ID                    ┃ App Name         ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━╇
+│ ta-01M2TRX9YFE0825BT3YC62F47R │ ap-L4Dce4S9kDiU4mEKgzaygb │ juggernaut-ragn… │
+│                               │                           │                  │
+│ ta-01M2TRSEX9ZNZRN4H29DGZ7AER │ ap-L4Dce4S9kDiU4mEKgzaygb │ juggernaut-ragn… │
+│                               │                           │                  │
+└───────────────────────────────┴───────────────────────────┴──────────────────┴
+stopping ta-01M2TRX9YFE0825BT3YC62F47R
+stopping ta-01M2TRSEX9ZNZRN4H29DGZ7AER
 == D) COLD via plain Model ==
-Traceback (most recent call last):
-  File "/home/runner/work/Image-generator-development/Image-generator-development/tools/bench.py", line 15, in <module>
-ModuleNotFoundError: No module named 'PIL'
-D wall=0s
+=== [plaincold] cold1 seed=1 768x1024 steps=8 cfg=3.5 up=1.0 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=Juggernaut XL Ragnarok
+
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 32.7}]
+D wall=33s
 == container logs: startup / snapshot lines ==
 == all STARTUP_TIMING lines ==
 == log line count: 119 ==
+stopping ta-01M2TS1FGA72EQD70MC157ZM9R
 done
 ### exit=0
