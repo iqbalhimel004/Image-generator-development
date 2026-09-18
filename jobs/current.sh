@@ -1,6 +1,7 @@
-# JOB 56: [B] READ-ONLY cold-start diagnosis (no deploy). Measures cold/warm generation via with_options variant (web path) and plain Model, captures container logs. A untouched.
+# JOB 56b: [B] READ-ONLY cold-start diagnosis (no deploy). Measures cold/warm generation via with_options variant (web path) and plain Model, captures container logs. A untouched.
 set -u
 export MODAL_PROFILE=account-b
+python3 -m pip install --quiet pillow 2>&1 | tail -1
 echo "== deploy history (most recent first) =="; modal app history juggernaut-ragnarok-web 2>&1 | head -25
 echo "== containers now =="; modal container list 2>&1 | head -10
 stopall() { for cid in $(modal container list --json 2>/dev/null | python3 -c "import json,sys; [print(c.get('Container ID') or c.get('container_id')) for c in json.load(sys.stdin) if 'juggernaut' in json.dumps(c)]"); do echo "stopping $cid"; modal container stop --yes "$cid" 2>&1 | tail -1; done; }
