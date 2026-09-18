@@ -31,7 +31,7 @@ DEFAULTS = dict(
 Model = modal.Cls.from_name("juggernaut-ragnarok-web", "Model")
 if os.environ.get("BENCH_WITH_OPTIONS") == "1":
     # Same code path as the web UI: a with_options() variant of the class.
-    Model = Model.with_options(gpu=os.environ.get("BENCH_GPU", "L4"), max_containers=1, scaledown_window=300)
+    Model = Model.with_options(gpu=os.environ.get("BENCH_GPU", "L4"), max_containers=1, scaledown_window=int(os.environ.get("BENCH_SCALEDOWN", "600")))
     print("using Model.with_options(...) variant", flush=True)
 worker = Model()
 index = []

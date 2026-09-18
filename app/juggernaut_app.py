@@ -7,6 +7,12 @@ UI_USER = "iqbal"
 UI_PASSWORD = "414144635h"
 
 app = modal.App(APP_NAME)
+
+# Idle windows: how long a warm container is kept after the last request.
+# Longer = fewer cold starts (GPU cold start ≈ 30–60 s with snapshot restore),
+# at the price of idle billing (L4 ≈ $0.13 per 10 idle minutes).
+GPU_SCALEDOWN_SECONDS = 600
+WEB_SCALEDOWN_SECONDS = 600
 model_volume = modal.Volume.from_name("juggernaut-models")
 
 # Small config Volume (account-local) holding the hashed portal password.
@@ -116,27 +122,17 @@ translator_image = (
 )
 
 
-@app.cls(
-    image=translator_image,
-    cpu=2.0,
-    memory=3072,
-    min_containers=0,
-    max_containers=1,
-    scaledown_window=60,
-    timeout=180,
-    secrets=[
-        modal.Secret.from_name("gemini-api-key"),
-    ],
-)
-class BengaliTranslator:
-    """Bengali -> English translator.
+class GeminiCore:
+    """Gemini translation/prompt-enhancement logic shared by the remote
+    BengaliTranslator container and the web container (called directly there
+    to skip a container hop). Pure Python + stdlib HTTPS; no Modal objects."""
 
-    Primary engine: Google Gemini (translation + photorealistic prompt
-    enhancement for the main prompt; faithful translation for the other
-    fields). Fallback engine: the original local opus-mt-bn-en model, used
-    automatically whenever Gemini is unavailable, so behaviour never gets
-    worse than before.
-    """
+    def __init__(self, api_key=None, model=None):
+        if api_key is not None:
+            self.gemini_key = (api_key or "").strip()
+        if model is not None:
+            self.gemini_model = (model or "gemini-3.6-flash").strip()
+        self.gemini_model_used = None
 
     GEMINI_TIMEOUT_SECONDS = 20
 
@@ -174,6 +170,184 @@ class BengaliTranslator:
         "negative_prompt, face_prompt, hand_prompt. No markdown, no notes."
     )
 
+
+    def _has_bengali(self, text):
+
+        if not text:
+            return False
+
+        return any(
+            "ঀ" <= ch <= "৿"
+            for ch in text
+        )
+
+
+    def _gemini_request(self, payload, model, style_hint=""):
+        """Single HTTPS call to Gemini generateContent (stdlib only)."""
+
+        import json
+        import urllib.request
+
+        user_text = json.dumps(payload, ensure_ascii=False)
+        if style_hint:
+            user_text += (
+                "\n\nAdditional instruction for the prompt field: "
+                + str(style_hint)
+            )
+
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model}:generateContent"
+        )
+
+        body = json.dumps(
+            {
+                "system_instruction": {
+                    "parts": [{"text": self.GEMINI_INSTRUCTIONS}]
+                },
+                "contents": [
+                    {
+                        "role": "user",
+                        "parts": [{"text": user_text}],
+                    }
+                ],
+                "generationConfig": {
+                    "temperature": 0.3,
+                    "maxOutputTokens": 1024,
+                    "responseMimeType": "application/json",
+                },
+            }
+        ).encode("utf-8")
+
+        request = urllib.request.Request(
+            url,
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.gemini_key,
+            },
+        )
+
+        with urllib.request.urlopen(
+            request,
+            timeout=self.GEMINI_TIMEOUT_SECONDS,
+        ) as response:
+            data = json.loads(response.read().decode("utf-8"))
+
+        text = (
+            data["candidates"][0]["content"]["parts"][0]["text"]
+        )
+
+        # Be tolerant of accidental ```json fences.
+        text = text.strip()
+        if text.startswith("```"):
+            text = text.strip("`")
+            if text.lower().startswith("json"):
+                text = text[4:]
+
+        return json.loads(text)
+
+
+    def _translate_with_gemini(self, fields, style_hint=""):
+        """Returns dict of 4 fields or raises."""
+
+        import time
+
+        payload = {
+            key: (value or "").strip()
+            for key, value in fields.items()
+        }
+
+        last_error = None
+
+        candidates = [self.gemini_model] + [
+            m for m in self.GEMINI_FALLBACK_MODELS
+            if m != self.gemini_model
+        ]
+
+        result = None
+
+        for index, model in enumerate(candidates):
+            try:
+                result = self._gemini_request(payload, model, style_hint)
+                self.gemini_model_used = model
+                # Try the model that works first next time (skips a failing
+                # primary model instead of paying for it on every call).
+                self.gemini_model = model
+                break
+            except Exception as error:  # noqa: BLE001
+                last_error = error
+                print(
+                    "JUGGERNAUT_TRANSLATE gemini model "
+                    f"{model} failed: {error!r}",
+                    flush=True,
+                )
+                if index < len(candidates) - 1:
+                    time.sleep(0.5)
+
+        if result is None:
+            raise RuntimeError(
+                f"gemini failed for all models {candidates}: "
+                f"{last_error!r}"
+            )
+
+        if not isinstance(result, dict):
+            raise ValueError("gemini returned non-object JSON")
+
+        cleaned = {}
+
+        for key, original in payload.items():
+
+            # Guard rails: English-only or empty inputs are never altered,
+            # whatever the model returned.
+            if not original or not self._has_bengali(original):
+                cleaned[key] = original
+                continue
+
+            value = result.get(key)
+
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(
+                    f"gemini returned empty/invalid value for {key}"
+                )
+
+            value = " ".join(value.split())
+
+            # Leftover Bengali means the translation is incomplete.
+            if self._has_bengali(value):
+                raise ValueError(
+                    f"gemini left Bengali text in {key}"
+                )
+
+            cleaned[key] = value
+
+        return cleaned
+
+
+
+@app.cls(
+    image=translator_image,
+    cpu=2.0,
+    memory=3072,
+    min_containers=0,
+    max_containers=1,
+    scaledown_window=60,
+    timeout=180,
+    secrets=[
+        modal.Secret.from_name("gemini-api-key"),
+    ],
+)
+class BengaliTranslator(GeminiCore):
+    """Bengali -> English translator.
+
+    Primary engine: Google Gemini (translation + photorealistic prompt
+    enhancement for the main prompt; faithful translation for the other
+    fields). Fallback engine: the original local opus-mt-bn-en model, used
+    automatically whenever Gemini is unavailable, so behaviour never gets
+    worse than before.
+    """
+
     @modal.enter()
     def load(self):
 
@@ -203,16 +377,6 @@ class BengaliTranslator:
     # --------------------------------------------------------
     # helpers
     # --------------------------------------------------------
-
-    def _has_bengali(self, text):
-
-        if not text:
-            return False
-
-        return any(
-            "ঀ" <= ch <= "৿"
-            for ch in text
-        )
 
     def _ensure_fallback_model(self):
         """Load the original opus-mt model on demand (idempotent)."""
@@ -285,144 +449,6 @@ class BengaliTranslator:
         )
 
         return result.strip()
-
-    def _gemini_request(self, payload, model, style_hint=""):
-        """Single HTTPS call to Gemini generateContent (stdlib only)."""
-
-        import json
-        import urllib.request
-
-        user_text = json.dumps(payload, ensure_ascii=False)
-        if style_hint:
-            user_text += (
-                "\n\nAdditional instruction for the prompt field: "
-                + str(style_hint)
-            )
-
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent"
-        )
-
-        body = json.dumps(
-            {
-                "system_instruction": {
-                    "parts": [{"text": self.GEMINI_INSTRUCTIONS}]
-                },
-                "contents": [
-                    {
-                        "role": "user",
-                        "parts": [{"text": user_text}],
-                    }
-                ],
-                "generationConfig": {
-                    "temperature": 0.3,
-                    "maxOutputTokens": 1024,
-                    "responseMimeType": "application/json",
-                },
-            }
-        ).encode("utf-8")
-
-        request = urllib.request.Request(
-            url,
-            data=body,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "x-goog-api-key": self.gemini_key,
-            },
-        )
-
-        with urllib.request.urlopen(
-            request,
-            timeout=self.GEMINI_TIMEOUT_SECONDS,
-        ) as response:
-            data = json.loads(response.read().decode("utf-8"))
-
-        text = (
-            data["candidates"][0]["content"]["parts"][0]["text"]
-        )
-
-        # Be tolerant of accidental ```json fences.
-        text = text.strip()
-        if text.startswith("```"):
-            text = text.strip("`")
-            if text.lower().startswith("json"):
-                text = text[4:]
-
-        return json.loads(text)
-
-    def _translate_with_gemini(self, fields, style_hint=""):
-        """Returns dict of 4 fields or raises."""
-
-        import time
-
-        payload = {
-            key: (value or "").strip()
-            for key, value in fields.items()
-        }
-
-        last_error = None
-
-        candidates = [self.gemini_model] + [
-            m for m in self.GEMINI_FALLBACK_MODELS
-            if m != self.gemini_model
-        ]
-
-        result = None
-
-        for index, model in enumerate(candidates):
-            try:
-                result = self._gemini_request(payload, model, style_hint)
-                self.gemini_model_used = model
-                break
-            except Exception as error:  # noqa: BLE001
-                last_error = error
-                print(
-                    "JUGGERNAUT_TRANSLATE gemini model "
-                    f"{model} failed: {error!r}",
-                    flush=True,
-                )
-                if index < len(candidates) - 1:
-                    time.sleep(0.5)
-
-        if result is None:
-            raise RuntimeError(
-                f"gemini failed for all models {candidates}: "
-                f"{last_error!r}"
-            )
-
-        if not isinstance(result, dict):
-            raise ValueError("gemini returned non-object JSON")
-
-        cleaned = {}
-
-        for key, original in payload.items():
-
-            # Guard rails: English-only or empty inputs are never altered,
-            # whatever the model returned.
-            if not original or not self._has_bengali(original):
-                cleaned[key] = original
-                continue
-
-            value = result.get(key)
-
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(
-                    f"gemini returned empty/invalid value for {key}"
-                )
-
-            value = " ".join(value.split())
-
-            # Leftover Bengali means the translation is incomplete.
-            if self._has_bengali(value):
-                raise ValueError(
-                    f"gemini left Bengali text in {key}"
-                )
-
-            cleaned[key] = value
-
-        return cleaned
 
     # --------------------------------------------------------
     # public API (signature unchanged)
@@ -521,7 +547,7 @@ web_image = (
     volumes={"/models": model_volume},
     min_containers=0,
     max_containers=1,
-    scaledown_window=300,
+    scaledown_window=GPU_SCALEDOWN_SECONDS,
     timeout=1200,
     startup_timeout=900,
     enable_memory_snapshot=True,
@@ -2502,9 +2528,12 @@ class Model:
     memory=1024,
     min_containers=0,
     max_containers=1,
-    scaledown_window=120,
+    scaledown_window=WEB_SCALEDOWN_SECONDS,
     timeout=3600,
     volumes={"/config": config_volume},
+    secrets=[
+        modal.Secret.from_name("gemini-api-key"),
+    ],
 )
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
@@ -2528,6 +2557,59 @@ def web():
 
     worker = Model()
     translator = BengaliTranslator()
+
+    # Direct Gemini from this container (saves the translator container's
+    # cold start, ≈8 s); the remote container (with opus-mt) is only used if
+    # Gemini fails here.
+    import os as _tr_os
+    import time as _tr_time
+
+    _gemini_local = GeminiCore(
+        api_key=_tr_os.environ.get("GEMINI_API_KEY", ""),
+        model=_tr_os.environ.get("GEMINI_MODEL", "gemini-3.6-flash"),
+    )
+
+    def _translate_fields_fast(prompt, negative_prompt, face_prompt, hand_prompt, style_hint=""):
+        fields = {
+            "prompt": prompt or "",
+            "negative_prompt": negative_prompt or "",
+            "face_prompt": face_prompt or "",
+            "hand_prompt": hand_prompt or "",
+        }
+        if not any(_gemini_local._has_bengali(v) for v in fields.values()):
+            return (
+                fields["prompt"].strip(),
+                fields["negative_prompt"].strip(),
+                fields["face_prompt"].strip(),
+                fields["hand_prompt"].strip(),
+                "none (already English)",
+            )
+        if _gemini_local.gemini_key:
+            started = _tr_time.monotonic()
+            try:
+                result = _gemini_local._translate_with_gemini(fields, style_hint)
+                print(
+                    "JUGGERNAUT_TRANSLATE engine=gemini-direct "
+                    f"model={_gemini_local.gemini_model_used} "
+                    f"seconds={_tr_time.monotonic() - started:.2f}",
+                    flush=True,
+                )
+                return (
+                    result["prompt"],
+                    result["negative_prompt"],
+                    result["face_prompt"],
+                    result["hand_prompt"],
+                    f"Gemini ({_gemini_local.gemini_model_used})",
+                )
+            except Exception as error:  # noqa: BLE001
+                print(
+                    "JUGGERNAUT_TRANSLATE gemini-direct FAILED -> remote translator: "
+                    f"{error!r}",
+                    flush=True,
+                )
+        return translator.translate_fields.remote(
+            prompt, negative_prompt, face_prompt, hand_prompt, style_hint=style_hint
+        )
 
     GPU_OPTIONS = {
         "L4 | 24 GB | $0.80/h": "L4",
@@ -2780,7 +2862,7 @@ def web():
                 "Translating Bangla prompt...",
                 progress_html(1, count, 0, "Bangla → English"),
             )
-            _tr = translator.translate_fields.remote(
+            _tr = _translate_fields_fast(
                 eff_prompt,
                 eff_negative,
                 "",
@@ -2820,7 +2902,7 @@ def web():
         SelectedModel = Model.with_options(
             gpu=selected_gpu,
             max_containers=1,
-            scaledown_window=300,
+            scaledown_window=GPU_SCALEDOWN_SECONDS,
         )
         worker_sel = SelectedModel()
 
@@ -3054,7 +3136,7 @@ def web():
         SelectedModel = Model.with_options(
             gpu=selected_gpu,
             max_containers=1,
-            scaledown_window=300,
+            scaledown_window=GPU_SCALEDOWN_SECONDS,
         )
 
         selected_worker = SelectedModel()
@@ -3176,7 +3258,7 @@ def web():
                 ),
             )
 
-            _translation_result = translator.translate_fields.remote(
+            _translation_result = _translate_fields_fast(
                 prompt,
                 negative_prompt or "",
                 face_prompt or "",
@@ -4744,6 +4826,23 @@ def web():
     def _counts_as_activity(path):
         return not path.startswith(_NO_ACTIVITY_PREFIXES)
 
+    def prewarm_gpu(gpu_choice_value, enabled):
+        """Page-open hook: start the selected GPU pool in the background so
+        the first image does not pay the full cold start."""
+        enabled = bool(enabled)
+        if enabled:
+            try:
+                selected = GPU_OPTIONS.get(gpu_choice_value, "L4")
+                Model.with_options(
+                    gpu=selected,
+                    max_containers=1,
+                    scaledown_window=GPU_SCALEDOWN_SECONDS,
+                )().ready.spawn()
+                print(f"APERTURE_PREWARM gpu={selected}", flush=True)
+            except Exception as error:  # noqa: BLE001
+                print(f"APERTURE_PREWARM failed: {error!r}", flush=True)
+        return gr.update(value=enabled)
+
     def change_password(current_pw, admin_secret, new_pw, confirm_pw):
         """UI handler: needs the current password AND the admin secret."""
         clear = ("", "", "", "")
@@ -4966,6 +5065,15 @@ def web():
                                 value="DPM++ 2M SDE Karras",
                                 label="Sampler / Scheduler",
                                 interactive=True,
+                            )
+                            wake_gpu = gr.Checkbox(
+                                value=True,
+                                label="Wake GPU when the page opens",
+                                info=(
+                                    "Starts the GPU in the background while you type, so the first "
+                                    "image is ready sooner (≈ $0.07 if you then don't generate)"
+                                ),
+                                elem_id="wake_gpu",
                             )
 
                         # ---- 🎛 Advanced ----
@@ -5521,6 +5629,21 @@ def web():
             ],
             concurrency_limit=1,
             show_progress="minimal",
+        )
+
+        wake_gpu.change(
+            fn=None,
+            inputs=wake_gpu,
+            outputs=None,
+            js="(v) => { try { localStorage.setItem('aps_wake', v ? 'on' : 'off'); } catch (e) {} }",
+        )
+
+        demo.load(
+            fn=prewarm_gpu,
+            inputs=[gpu_choice, wake_gpu],
+            outputs=[wake_gpu],
+            js="(g, w) => [g, (function () { try { return localStorage.getItem('aps_wake') !== 'off'; } catch (e) { return true; } })()]",
+            queue=False,
         )
 
         pw_button.click(
