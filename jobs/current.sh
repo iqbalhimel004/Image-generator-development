@@ -1,10 +1,10 @@
-# JOB 44: [B] golden backup -> deploy (UI audit fixes #3-#8: preset keeps manual choice, alt-text flash, download btn disabled, mobile hints, shorter info, translator engine line) -> stop containers. A untouched.
+# JOB 45: [B] golden backup -> deploy (lightbox mobile CSS moved to unscoped <style> in head; Gradio scoped @media never applied) -> stop containers. A untouched.
 set -u
 export MODAL_PROFILE=account-b
 STAMP=$(date -u +%Y-%m-%d_%H-%M-%S)
 mkdir -p /tmp/golden/stable-$STAMP
 python3 tools/volsync.py download juggernaut-models /juggernaut_app.py /tmp/golden/stable-$STAMP | tail -1
-echo "Golden $STAMP — UI fix v20 (jobs 42-43, before fixes #3-#8). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
+echo "Golden $STAMP — UI fix v21 (job 44, before lightbox mobile CSS relocation). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
 python3 tools/volsync.py upload juggernaut-backups /tmp/golden/stable-$STAMP /golden/stable-$STAMP | tail -2
 python3 -m py_compile app/juggernaut_app.py && echo "syntax OK"
 modal deploy app/juggernaut_app.py 2>&1 | tail -4

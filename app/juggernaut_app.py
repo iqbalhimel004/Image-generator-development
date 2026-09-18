@@ -4206,14 +4206,9 @@ def web():
         #generated_gallery .preview .media-button,
         #generated_gallery .preview .media-button img { cursor: default; }
     }
-    @media (max-width: 899px) {
-        #jug-lightbox .jl-bar .jl-title { display: none; }
-        #jug-lightbox .jl-bar button { padding: 8px 10px; font-size: 12px; }
-        #jug-lightbox .jl-nav { width: 40px; height: 40px; opacity: .6; }
-        #jug-lightbox .jl-foot { font-size: 11px; }
-        #jug-lightbox .jl-hint-desk { display: none; }
-        #jug-lightbox .jl-hint-touch { display: inline; }
-    }
+    /* NOTE: mobile rules for #jug-lightbox live in LIGHTBOX_HEAD (<style>), because
+       Gradio scopes @media blocks under .gradio-container and the lightbox is
+       appended to <body>, outside that container. */
     #jug-lightbox .jl-stage img { touch-action: none; }
     #original_file_link { display: none !important; }
     /* (#4) while a result is still streaming in, Gradio briefly renders a broken
@@ -4261,6 +4256,17 @@ def web():
     """
 
     LIGHTBOX_HEAD = r"""
+<style>
+  /* Lightbox mobile tweaks (unscoped: the lightbox is attached to <body>) */
+  @media (max-width: 899px) {
+    #jug-lightbox .jl-bar .jl-title { display: none; }
+    #jug-lightbox .jl-bar button { padding: 8px 10px; font-size: 12px; }
+    #jug-lightbox .jl-nav { width: 40px; height: 40px; opacity: .6; }
+    #jug-lightbox .jl-foot { font-size: 11px; }
+    #jug-lightbox .jl-hint-desk { display: none; }
+    #jug-lightbox .jl-hint-touch { display: inline; }
+  }
+</style>
 <script>
 (function () {
   if (window.__jugLightbox) return;
