@@ -4563,14 +4563,6 @@ def web():
                background: radial-gradient(circle at 30% 30%, #ffbf47, #b86e00 70%);
                display: grid; place-items: center; color: #1a1200; font-size: 20px; font-weight: 700; }
     .st-name { font-size: 20px; font-weight: 700; color: #e7eaf0; letter-spacing: .2px; line-height: 1.2; white-space: nowrap; }
-    @media (max-width: 1180px) {
-        .st-sub { display: none; }
-        /* brand on its own row, the two dropdowns side by side below it */
-        #studio_header { flex-wrap: wrap !important; }
-        #studio_brand { flex: 1 1 100% !important; }
-        #studio_header > .form { flex: 1 1 100% !important; }
-        #hdr_model, #hdr_gpu { flex: 1 1 0 !important; min-width: 0 !important; }
-    }
     #acc_account { margin-top: 12px !important; }
     .st-sub { font-size: 12.5px; color: #8b93a7; margin-top: 2px; }
     #studio_header { display: flex !important; flex-wrap: nowrap !important; }
@@ -4624,6 +4616,14 @@ def web():
         #prompt_chips label { width: 100% !important; min-width: 0 !important; justify-content: flex-start !important; font-size: 12px !important; line-height: 1.2 !important; padding: 5px 8px !important; white-space: normal !important; }
         #prompt_chips label span { min-width: 0 !important; overflow-wrap: anywhere !important; }
     }
+    @media (max-width: 1180px) {
+        .st-sub { display: none; }
+        /* brand on its own row, the two dropdowns side by side below it */
+        #studio_header { flex-wrap: wrap !important; }
+        #studio_brand { flex: 1 1 100% !important; }
+        #studio_header > .form { flex: 1 1 100% !important; flex-direction: row !important; }
+        #hdr_model, #hdr_gpu { flex: 1 1 0 !important; min-width: 0 !important; }
+    }
     """
 
     # ========================================================
@@ -4660,6 +4660,13 @@ def web():
         if not force and now - _auth_state["checked"] < 5.0:
             return
         _auth_state["checked"] = now
+        if force or _auth_state["mtime"] is None:
+            # Fresh container / just changed: make sure we see the latest committed
+            # Volume state before reading (Volumes are eventually consistent).
+            try:
+                config_volume.reload()
+            except Exception as error:  # noqa: BLE001
+                print(f"APERTURE_AUTH volume reload skipped: {error!r}", flush=True)
         try:
             mtime = _os.path.getmtime(AUTH_CONFIG_PATH)
         except OSError:

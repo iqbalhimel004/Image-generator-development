@@ -1,4 +1,4 @@
-# JOB 54: [B] build test -> (if PASS) golden backup -> deploy v29: header brand never clipped (wrap <=1180px), 30-min idle auto-logout via signed session cookie (/config/session.key), heartbeat reason -> stop containers. A untouched.
+# JOB 55: [B] build test -> (if PASS) golden backup -> deploy v30: header wrap rule ordering fix (<=1180px), Volume reload before reading auth.json on fresh containers -> stop containers. A untouched.
 set -u
 export MODAL_PROFILE=account-b
 python3 -m pip install --quiet "gradio==5.49.1" fastapi pillow 2>&1 | tail -1
@@ -9,7 +9,7 @@ grep -q "UI_BUILD_TEST PASS" /tmp/uitest.log || { echo "BUILD TEST FAILED — no
 STAMP=$(date -u +%Y-%m-%d_%H-%M-%S)
 mkdir -p /tmp/golden/stable-$STAMP
 python3 tools/volsync.py download juggernaut-models /juggernaut_app.py /tmp/golden/stable-$STAMP | tail -1
-echo "Golden $STAMP — v28 Account accordion + heartbeat (job 53). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
+echo "Golden $STAMP — v29 idle logout (job 54). Rollback: modal deploy juggernaut_app.py" > /tmp/golden/stable-$STAMP/RESTORE_POINT.txt
 python3 tools/volsync.py upload juggernaut-backups /tmp/golden/stable-$STAMP /golden/stable-$STAMP | tail -2
 modal deploy app/juggernaut_app.py 2>&1 | tail -4
 modal volume put juggernaut-models app/juggernaut_app.py /juggernaut_app.py --force 2>&1 | tail -1
