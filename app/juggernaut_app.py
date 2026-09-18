@@ -4569,10 +4569,13 @@ def web():
         #hdr_model .wrap-inner, #hdr_gpu .wrap-inner { width: 100% !important; }
         #hdr_model input, #hdr_gpu input { width: 100% !important; min-width: 0 !important; padding-right: 34px !important; text-overflow: ellipsis !important; }
         #hdr_model .icon-wrap, #hdr_gpu .icon-wrap { right: 10px !important; }
-        #prompt_chips { flex-wrap: nowrap !important; }
-        #prompt_chips > .form { flex: 1 1 100% !important; flex-direction: row !important; flex-wrap: nowrap !important; gap: 6px !important; }
-        #prompt_chips > .form > .block { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
-        #prompt_chips label { width: 100% !important; justify-content: flex-start !important; font-size: 12px !important; padding: 5px 8px !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+        /* chips side by side; every level gets min-width:0 so the row can never
+           widen the page (Gradio's .form wrapper otherwise wraps the blocks) */
+        #prompt_chips { flex-wrap: nowrap !important; min-width: 0 !important; }
+        #prompt_chips > .form { flex: 1 1 100% !important; flex-direction: row !important; flex-wrap: nowrap !important; gap: 6px !important; min-width: 0 !important; }
+        #prompt_chips > .form > .block { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; overflow: hidden !important; }
+        #prompt_chips label { width: 100% !important; min-width: 0 !important; justify-content: flex-start !important; font-size: 12px !important; line-height: 1.2 !important; padding: 5px 8px !important; white-space: normal !important; }
+        #prompt_chips label span { min-width: 0 !important; overflow-wrap: anywhere !important; }
     }
     """
 
@@ -4680,7 +4683,7 @@ def web():
                         with gr.Row(elem_id="prompt_chips"):
                             auto_translate = gr.Checkbox(
                                 value=True,
-                                label="Auto-translate BN → EN",
+                                label="Auto-translate BN→EN",
                                 elem_id="chip_translate",
                             )
                             realism_preset = gr.Checkbox(
