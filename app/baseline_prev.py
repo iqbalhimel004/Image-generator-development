@@ -3855,6 +3855,12 @@ def web():
 
         preset = PRESETS[selected_mode]
 
+        # Duplicate / no-op event (same mode again): change nothing. Gradio's Radio
+        # may fire `change` twice per click and the second call carries stale
+        # checkbox values, so returning them would undo the first call.
+        if previous_mode == selected_mode:
+            return tuple([gr.update()] * 8) + (selected_mode,)
+
         # Realism Preset / Hires Refine: only "Ultra Realistic" forces them on.
         # Leaving Ultra undoes that force; any other switch keeps the user's choice.
         if selected_mode == "Ultra Realistic":
@@ -4481,110 +4487,271 @@ def web():
 </script>
 """
 
+    # ---- Aperture Studio: force dark mode + brand/compact styling ----
+    STUDIO_HEAD = r"""
+<script>
+(function () {
+  function forceDark() {
+    try {
+      document.documentElement.classList.add('dark');
+      if (document.body) document.body.classList.add('dark');
+      var c = document.querySelector('.gradio-container');
+      if (c) c.classList.add('dark');
+    } catch (e) {}
+  }
+  forceDark();
+  document.addEventListener('DOMContentLoaded', forceDark);
+  new MutationObserver(function () {
+    var c = document.querySelector('.gradio-container');
+    if (c && !c.classList.contains('dark')) c.classList.add('dark');
+    if (document.body && !document.body.classList.contains('dark')) document.body.classList.add('dark');
+  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+})();
+</script>
+"""
+
+    STUDIO_CSS = """
+    /* ---------- Aperture Studio theme ---------- */
+    body, .gradio-container { background: #0b0d12 !important; }
+    .gradio-container { max-width: 1280px !important; margin: 0 auto !important; }
+    footer, .built-with, a[href*="gradio.app"] { display: none !important; }
+
+    /* header */
+    #studio_header { align-items: center !important; gap: 12px !important; margin-bottom: 6px !important; }
+    #studio_brand { flex: 1 1 auto !important; min-width: 0 !important; }
+    #studio_brand .block, #studio_brand .prose { background: transparent !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; }
+    .st-brand { display: flex; align-items: center; gap: 12px; }
+    .st-logo { width: 36px; height: 36px; border-radius: 10px; flex: 0 0 36px;
+               background: radial-gradient(circle at 30% 30%, #ffbf47, #b86e00 70%);
+               display: grid; place-items: center; color: #1a1200; font-size: 20px; font-weight: 700; }
+    .st-name { font-size: 20px; font-weight: 700; color: #e7eaf0; letter-spacing: .2px; line-height: 1.2; }
+    .st-sub { font-size: 12.5px; color: #8b93a7; margin-top: 2px; }
+    #studio_header { display: flex !important; flex-wrap: nowrap !important; }
+    #studio_header > .form { display: flex !important; flex-direction: row !important; flex: 0 0 auto !important;
+                             gap: 8px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+    #hdr_model, #hdr_gpu { flex: 0 0 auto !important; width: auto !important; }
+    #hdr_model .block, #hdr_gpu .block { padding: 0 !important; background: transparent !important; border: 0 !important; }
+    #hdr_model .wrap-inner, #hdr_gpu .wrap-inner { border-radius: 999px !important; }
+    #hdr_model label > span, #hdr_gpu label > span { font-size: 11px !important; text-transform: uppercase; letter-spacing: .3px; }
+
+    /* compact blocks */
+    #desktop_controls .block, #desktop_output .block { border-radius: 12px !important; }
+    #desktop_controls .form { border-radius: 12px !important; }
+    #main_tabs .tab-nav button { font-weight: 600 !important; }
+    #main_tabs .tabitem { padding: 10px 6px 0 6px !important; }
+    #mode_radio .wrap { gap: 6px !important; }
+    #mode_radio label { border-radius: 8px !important; font-weight: 600 !important; }
+    #mode_radio .wrap > label > span { font-size: 13px !important; }
+    #prompt_chips { gap: 8px !important; flex-wrap: wrap !important; margin-top: -4px !important; }
+    #prompt_chips .form { border: 0 !important; background: transparent !important; }
+    #prompt_chips label { border-radius: 999px !important; padding: 5px 12px !important; font-size: 12.5px !important; }
+    #generate_button { margin-top: 6px !important; font-size: 15px !important; letter-spacing: .2px; box-shadow: 0 8px 24px rgba(245,165,36,.22) !important; }
+    #acc_settings, #acc_advanced, #acc_detailer { margin-top: 8px !important; }
+    #acc_settings > .label-wrap, #acc_advanced > .label-wrap, #acc_detailer > .label-wrap { font-weight: 600 !important; font-size: 13.5px !important; }
+    #inpaint_help { font-size: 12.5px !important; color: #8b93a7 !important; }
+
+    /* results */
+    #generated_gallery { border-radius: 14px !important; }
+    #gallery_actions { gap: 8px !important; margin-top: 4px !important; }
+    #gallery_actions button { flex: 1 1 0 !important; }
+    #generation_info_box textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important; font-size: 12px !important; line-height: 1.45 !important; }
+
+    @media (min-width: 900px) {
+        #generated_gallery { min-height: 540px !important; }
+        #generated_gallery .grid-wrap { min-height: 500px !important; }
+    }
+    @media (max-width: 899px) {
+        #studio_header { flex-wrap: wrap !important; display: flex !important; }
+        #studio_brand { flex: 1 1 100% !important; }
+        .st-sub { display: none; }
+        #studio_header > .form { flex: 1 1 100% !important; flex-direction: column !important; gap: 6px !important; }
+        #hdr_model, #hdr_gpu { flex: 1 1 100% !important; width: 100% !important; min-width: 0 !important; }
+        #hdr_model .wrap-inner, #hdr_gpu .wrap-inner { width: 100% !important; }
+        #hdr_model input, #hdr_gpu input { width: 100% !important; min-width: 0 !important; padding-right: 34px !important; text-overflow: ellipsis !important; }
+        #hdr_model .icon-wrap, #hdr_gpu .icon-wrap { right: 10px !important; }
+        /* chips side by side; every level gets min-width:0 so the row can never
+           widen the page (Gradio's .form wrapper otherwise wraps the blocks) */
+        #prompt_chips { flex-wrap: nowrap !important; min-width: 0 !important; }
+        #prompt_chips > .form { flex: 1 1 100% !important; flex-direction: row !important; flex-wrap: nowrap !important; gap: 6px !important; min-width: 0 !important; }
+        #prompt_chips > .form > .block { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; overflow: hidden !important; }
+        #prompt_chips label { width: 100% !important; min-width: 0 !important; justify-content: flex-start !important; font-size: 12px !important; line-height: 1.2 !important; padding: 5px 8px !important; white-space: normal !important; }
+        #prompt_chips label span { min-width: 0 !important; overflow-wrap: anywhere !important; }
+    }
+    """
+
+    STUDIO_THEME = gr.themes.Base(
+        primary_hue=gr.themes.colors.amber,
+        secondary_hue=gr.themes.colors.slate,
+        neutral_hue=gr.themes.colors.slate,
+        font=[gr.themes.GoogleFont("Inter"), "system-ui", "sans-serif"],
+        radius_size=gr.themes.sizes.radius_lg,
+    ).set(
+        body_background_fill_dark="#0b0d12",
+        background_fill_primary_dark="#12161f",
+        background_fill_secondary_dark="#171c27",
+        block_background_fill_dark="#12161f",
+        block_border_color_dark="#232a38",
+        block_label_background_fill_dark="#171c27",
+        block_label_text_color_dark="#8b93a7",
+        block_title_text_color_dark="#8b93a7",
+        body_text_color_dark="#e7eaf0",
+        body_text_color_subdued_dark="#8b93a7",
+        border_color_primary_dark="#232a38",
+        input_background_fill_dark="#0e1117",
+        input_border_color_dark="#232a38",
+        input_border_color_focus_dark="#f5a524",
+        button_primary_background_fill_dark="linear-gradient(180deg, #ffbf47, #f5a524)",
+        button_primary_background_fill_hover_dark="linear-gradient(180deg, #ffc95e, #f7ad35)",
+        button_primary_text_color_dark="#1a1200",
+        button_primary_border_color_dark="#f5a524",
+        button_secondary_background_fill_dark="#171c27",
+        button_secondary_background_fill_hover_dark="#1f2532",
+        button_secondary_text_color_dark="#e7eaf0",
+        button_secondary_border_color_dark="#232a38",
+        checkbox_background_color_selected_dark="#f5a524",
+        checkbox_border_color_selected_dark="#f5a524",
+        checkbox_label_background_fill_dark="#171c27",
+        checkbox_label_background_fill_selected_dark="#2a2410",
+        checkbox_label_border_color_selected_dark="#4a3a10",
+        checkbox_label_text_color_selected_dark="#ffbf47",
+        slider_color_dark="#f5a524",
+        table_border_color_dark="#232a38",
+        panel_background_fill_dark="#12161f",
+        panel_border_color_dark="#232a38",
+        accordion_text_color_dark="#e7eaf0",
+        shadow_drop="none",
+        shadow_drop_lg="none",
+    )
+
     with gr.Blocks(
-        title="Juggernaut Studio",
-        css=GALLERY_CSS,
-        head=LIGHTBOX_HEAD,
+        title="Aperture Studio",
+        theme=STUDIO_THEME,
+        css=GALLERY_CSS + STUDIO_CSS,
+        head=LIGHTBOX_HEAD + STUDIO_HEAD,
         delete_cache=(
             600,
             7200,
         ),
     ) as demo:
 
-        gr.Markdown(
-            "# Juggernaut Studio\n"
-            "### Photorealistic SDXL image generation • "
-            "Juggernaut Ragnarok · RealVisXL · CyberRealistic • "
-            "Bangla/English prompts • Hires Refine • Inpainting"
-        )
+        # ---------------- header: brand + always-visible Model / GPU ----------------
+        with gr.Row(elem_id="studio_header", equal_height=False):
+            gr.HTML(
+                '<div class="st-brand">'
+                '<div class="st-logo">&#9684;</div>'
+                '<div><div class="st-name">Aperture Studio</div>'
+                '<div class="st-sub">Photoreal SDXL &middot; Juggernaut Ragnarok &middot; RealVisXL '
+                '&middot; CyberRealistic &middot; Bangla/English prompts &middot; Inpainting</div></div>'
+                '</div>',
+                elem_id="studio_brand",
+            )
+            model_choice = gr.Dropdown(
+                choices=list(MODEL_REGISTRY.keys()),
+                value=DEFAULT_MODEL_NAME,
+                label="Model",
+                interactive=True,
+                elem_id="hdr_model",
+                scale=0,
+                min_width=250,
+            )
+            gpu_choice = gr.Dropdown(
+                choices=list(GPU_OPTIONS.keys()),
+                value="L4 | 24 GB | $0.80/h",
+                label="GPU",
+                interactive=True,
+                elem_id="hdr_gpu",
+                scale=0,
+                min_width=200,
+            )
 
         with gr.Row(elem_id="desktop_workspace"):
 
+            # ============================ LEFT: controls ============================
             with gr.Column(scale=5, elem_id="desktop_controls"):
-                mode = gr.Radio(
-                    choices=[
-                        "Fast",
-                        "Highest Quality",
-                        "Ultra Realistic",
-                    ],
-                    value="Fast",
-                    label="Generation Mode",
-                    info=(
-                        "Ultra Realistic = Highest Quality + "
-                        "Hires Refine + Realism preset (~45s/image)"
-                    ),
-                )
-
-                gpu_choice = gr.Dropdown(
-                    choices=list(GPU_OPTIONS.keys()),
-                    value="L4 | 24 GB | $0.80/h",
-                    label="GPU",
-                    interactive=True,
-                )
-
-                model_choice = gr.Dropdown(
-                    choices=list(MODEL_REGISTRY.keys()),
-                    value=DEFAULT_MODEL_NAME,
-                    label="Model",
-                    info=(
-                        "SDXL checkpoint. Switching takes ~10–20 s the first time; "
-                        "later images with the same model start instantly."
-                    ),
-                    interactive=True,
-                )
-
-                sampler = gr.Dropdown(
-                    choices=[
-                        "DPM++ 2M SDE Karras",
-                        "DPM++ 2M Karras",
-                        "DPM++ 2M SDE",
-                        "DPM++ 2M",
-                        "Euler",
-                        "Euler a",
-                    ],
-                    value="DPM++ 2M SDE Karras",
-                    label="Sampler / Scheduler",
-                    interactive=True,
-                )
-
-                auto_translate = gr.Checkbox(
-                    value=True,
-                    label="Auto Translate Bangla → English",
-                    info=(
-                        "Bangla prompts are translated to English with Gemini and "
-                        "expanded into a photorealistic prompt; "
-                        "English prompts are left unchanged."
-                    ),
-                )
-
-                realism_preset = gr.Checkbox(
-                    value=False,
-                    label="Realism Preset",
-                    info=(
-                        "Adds RAW-photo / natural-skin terms to the prompt and "
-                        "cgi / plastic / airbrushed to the negative prompt"
-                    ),
-                )
 
                 with gr.Tabs(elem_id="main_tabs") as main_tabs:
+
+                    # ---------------------------- Generate ----------------------------
                     with gr.Tab("✨ Generate", id="tab_generate"):
                         prompt = gr.Textbox(
                             label="Prompt",
-                            lines=6,
-                            placeholder="Describe the image...",
+                            lines=5,
+                            placeholder="Describe the image... (Bangla or English)",
                             elem_id="prompt_box",
                         )
 
+                        with gr.Row(elem_id="prompt_chips"):
+                            auto_translate = gr.Checkbox(
+                                value=True,
+                                label="Auto-translate BN→EN",
+                                elem_id="chip_translate",
+                            )
+                            realism_preset = gr.Checkbox(
+                                value=False,
+                                label="Realism preset",
+                                elem_id="chip_realism",
+                            )
+
                         negative_prompt = gr.Textbox(
                             label="Negative Prompt",
-                            lines=3,
+                            lines=2,
                             value="",
                             elem_id="negative_box",
                         )
 
+                        mode = gr.Radio(
+                            choices=[
+                                "Fast",
+                                "Highest Quality",
+                                "Ultra Realistic",
+                            ],
+                            value="Fast",
+                            label="Mode",
+                            info="≈ 12 s · 30 s · 45 s per image  —  Ultra = HQ + Hires Refine + Realism preset",
+                            elem_id="mode_radio",
+                        )
+
+                        with gr.Row():
+                            seed = gr.Number(
+                                value=-1,
+                                precision=0,
+                                label="Seed (-1 = random)",
+                            )
+                            image_count = gr.Slider(
+                                minimum=1,
+                                maximum=4,
+                                value=2,
+                                step=1,
+                                label="Images",
+                            )
+
+                        generate_button = gr.Button(
+                            "Generate",
+                            variant="primary",
+                            elem_id="generate_button",
+                        )
+
+                        # ---- ⚙ Settings (rarely changed) ----
+                        with gr.Accordion("⚙  Settings  ·  sampler", open=False, elem_id="acc_settings"):
+                            sampler = gr.Dropdown(
+                                choices=[
+                                    "DPM++ 2M SDE Karras",
+                                    "DPM++ 2M Karras",
+                                    "DPM++ 2M SDE",
+                                    "DPM++ 2M",
+                                    "Euler",
+                                    "Euler a",
+                                ],
+                                value="DPM++ 2M SDE Karras",
+                                label="Sampler / Scheduler",
+                                interactive=True,
+                            )
+
+                        # ---- 🎛 Advanced ----
                         with gr.Accordion(
-                            "Advanced Generation Settings",
+                            "🎛  Advanced  ·  size, steps, CFG, upscale, refine",
                             open=False,
+                            elem_id="acc_advanced",
                         ):
 
                             aspect_ratio = gr.Radio(
@@ -4596,15 +4763,13 @@ def web():
                                 ],
                                 value="Custom",
                                 label="Aspect Ratio Shortcut",
-                                info=(
-                                    "Keeps approximately the current pixel workload. "
-                                    "You can still edit Width/Height manually."
-                                ),
+                                info="Keeps roughly the same pixel count; Width/Height stay editable.",
                             )
 
                             swap_dimensions_button = gr.Button(
                                 "↔ Swap Width / Height",
                                 variant="secondary",
+                                size="sm",
                             )
 
                             with gr.Row():
@@ -4691,186 +4856,92 @@ def web():
                                     label="Detailer Steps",
                                 )
 
+                        # ---- 👤 Detailer (off by default, folded) ----
+                        with gr.Accordion(
+                            "👤  Detailer  ·  face / hand",
+                            open=False,
+                            elem_id="acc_detailer",
+                        ):
+
+                            with gr.Row():
+
+                                face_detailer = gr.Checkbox(
+                                    value=False,
+                                    label="Face Detailer",
+                                )
+
+                                hand_detailer = gr.Checkbox(
+                                    value=False,
+                                    label="Hand Detailer",
+                                )
+
+                            face_prompt = gr.Textbox(
+                                label="Face Detail Prompt",
+                                lines=2,
+                                elem_id="face_prompt_box",
+                                visible=False,
+                                value=(
+                                    "realistic youthful adult face, "
+                                    "neutral natural skin tone, "
+                                    "fine pores, subtle skin microtexture, "
+                                    "realistic eyes, natural lips, "
+                                    "minimal makeup, "
+                                    "true-to-life photography"
+                                ),
+                            )
+
+                            hand_prompt = gr.Textbox(
+                                label="Hand Detail Prompt",
+                                lines=2,
+                                elem_id="hand_prompt_box",
+                                visible=False,
+                                value=(
+                                    "realistic human hands, "
+                                    "five natural fingers, "
+                                    "correct hand anatomy, "
+                                    "natural skin texture"
+                                ),
+                            )
+
+                            with gr.Row():
+
+                                face_confidence = gr.Slider(
+                                    0.10,
+                                    0.90,
+                                    value=0.30,
+                                    step=0.05,
+                                    label="Face Confidence",
+                                    visible=False,
+                                )
+
+                                hand_confidence = gr.Slider(
+                                    0.10,
+                                    0.90,
+                                    value=0.30,
+                                    step=0.05,
+                                    label="Hand Confidence",
+                                    visible=False,
+                                )
+
+                            detail_strength = gr.Slider(
+                                0.10,
+                                0.50,
+                                value=0.20,
+                                step=0.05,
+                                label="Detailer Strength",
+                            )
+
                         previous_mode_state = gr.State(value=mode.value)
 
-                        mode.change(
-                            fn=apply_preset,
-                            inputs=[mode, previous_mode_state, hires_refine, realism_preset],
-                            outputs=[
-                                width,
-                                height,
-                                main_steps,
-                                cfg,
-                                upscale_factor,
-                                detail_steps,
-                                hires_refine,
-                                realism_preset,
-                                previous_mode_state,
-                            ],
-                            queue=False,
-                        )
-
-                        aspect_ratio.input(
-                            fn=apply_aspect_shortcut,
-                            inputs=[
-                                aspect_ratio,
-                                width,
-                                height,
-                            ],
-                            outputs=[
-                                width,
-                                height,
-                            ],
-                            queue=False,
-                        )
-
-                        swap_dimensions_button.click(
-                            fn=swap_width_height,
-                            inputs=[
-                                width,
-                                height,
-                                aspect_ratio,
-                            ],
-                            outputs=[
-                                width,
-                                height,
-                                aspect_ratio,
-                            ],
-                            queue=False,
-                        )
-
-                        width.input(
-                            fn=reset_aspect_shortcut,
-                            inputs=None,
-                            outputs=aspect_ratio,
-                            queue=False,
-                        )
-
-                        height.input(
-                            fn=reset_aspect_shortcut,
-                            inputs=None,
-                            outputs=aspect_ratio,
-                            queue=False,
-                        )
-
-                        mode.change(
-                            fn=reset_aspect_shortcut,
-                            inputs=None,
-                            outputs=aspect_ratio,
-                            queue=False,
-                        )
-
-                        with gr.Row():
-
-                            seed = gr.Number(
-                                value=-1,
-                                precision=0,
-                                label="Seed (-1 = Random)",
-                            )
-
-                            image_count = gr.Slider(
-                                minimum=1,
-                                maximum=4,
-                                value=2,
-                                step=1,
-                                label="Number of Images",
-                            )
-
-                        gr.Markdown("## Detailer")
-
-                        with gr.Row():
-
-                            face_detailer = gr.Checkbox(
-                                value=True,
-                                label="Face Detailer",
-                            )
-
-                            hand_detailer = gr.Checkbox(
-                                value=False,
-                                label="Hand Detailer",
-                            )
-
-                        face_prompt = gr.Textbox(
-                            label="Face Detail Prompt",
-                            lines=2,
-                            elem_id="face_prompt_box",
-                            value=(
-                                "realistic youthful adult face, "
-                                "neutral natural skin tone, "
-                                "fine pores, subtle skin microtexture, "
-                                "realistic eyes, natural lips, "
-                                "minimal makeup, "
-                                "true-to-life photography"
-                            ),
-                        )
-
-                        hand_prompt = gr.Textbox(
-                            label="Hand Detail Prompt",
-                            lines=2,
-                            elem_id="hand_prompt_box",
-                            visible=False,
-                            value=(
-                                "realistic human hands, "
-                                "five natural fingers, "
-                                "correct hand anatomy, "
-                                "natural skin texture"
-                            ),
-                        )
-
-                        with gr.Row():
-
-                            face_confidence = gr.Slider(
-                                0.10,
-                                0.90,
-                                value=0.30,
-                                step=0.05,
-                                label="Face Confidence",
-                            )
-
-                            hand_confidence = gr.Slider(
-                                0.10,
-                                0.90,
-                                value=0.30,
-                                step=0.05,
-                                label="Hand Confidence",
-                                visible=False,
-                            )
-
-                        detail_strength = gr.Slider(
-                            0.10,
-                            0.50,
-                            value=0.20,
-                            step=0.05,
-                            label="Detailer Strength",
-                        )
-
-                        face_detailer.change(
-                            fn=toggle_face_detailer_controls,
-                            inputs=face_detailer,
-                            outputs=[
-                                face_prompt,
-                                face_confidence,
-                            ],
-                            queue=False,
-                        )
-
-                        hand_detailer.change(
-                            fn=toggle_hand_detailer_controls,
-                            inputs=hand_detailer,
-                            outputs=[
-                                hand_prompt,
-                                hand_confidence,
-                            ],
-                            queue=False,
-                        )
-
+                    # ----------------------------- Inpaint -----------------------------
                     with gr.Tab("🖌️ Inpaint", id="tab_inpaint"):
                         gr.Markdown(
                             "Upload an image **or** select one in the gallery and send it here → "
                             "paint the area to change with the brush → describe what should appear there → **Inpaint**. "
                             "Only the painted area is regenerated; the rest of the image stays pixel-identical. "
                             "Results appear in *Generated Images* (same download / zoom viewer). "
-                            "Model, GPU, Sampler, Auto Translate and Realism Preset come from the settings above."
+                            "Model, GPU, Sampler, Auto-translate and Realism preset come from the Generate tab / header.",
+                            elem_id="inpaint_help",
                         )
                         inpaint_editor = gr.ImageEditor(
                             label="Image + mask (draw with the brush)",
@@ -4956,15 +5027,12 @@ def web():
                             elem_id="inpaint_progress",
                         )
 
+            # ============================ RIGHT: results ============================
             with gr.Column(scale=7, elem_id="desktop_output"):
-                generate_button = gr.Button(
-                    "Generate",
-                    variant="primary",
-                    elem_id="generate_button",
-                )
 
                 progress_display = gr.HTML(
-                    value=""
+                    value="",
+                    elem_id="progress_display",
                 )
 
                 gallery = gr.Gallery(
@@ -4979,17 +5047,21 @@ def web():
                     elem_id="generated_gallery",
                 )
 
-                gr.Markdown(
-                    "Click an image to open the viewer (zoom, download original). "
-                    "Or select one and use the button below to download its original PNG."
-                )
+                with gr.Row(elem_id="gallery_actions"):
+                    download_original = gr.DownloadButton(
+                        label="⤓ Download selected original PNG",
+                        value=None,
+                        interactive=False,
+                        elem_id="download_original_btn",
+                        size="sm",
+                    )
 
-                download_original = gr.DownloadButton(
-                    label="Download Selected Original PNG",
-                    value=None,
-                    interactive=False,
-                    elem_id="download_original_btn",
-                )
+                    # Desktop-only: opens the Gradio preview instead of the custom lightbox.
+                    lightbox_open = gr.Button(
+                        "Classic preview",
+                        elem_id="lightbox_open_btn",
+                        size="sm",
+                    )
 
                 # Hidden (CSS) file component: renders an <a href> to the
                 # selected original PNG so the desktop lightbox can load it.
@@ -5000,21 +5072,101 @@ def web():
                     elem_id="original_file_link",
                 )
 
-                # Desktop-only: opens the custom lightbox (zoom + original download).
-                lightbox_open = gr.Button(
-                    "🖼 Classic Preview (Gradio viewer)",
-                    elem_id="lightbox_open_btn",
-                    size="sm",
-                )
-
                 generation_info = gr.Textbox(
-                    label="Used Seeds / Actual Settings",
-                    lines=4,
+                    label="Seeds · settings · translator",
+                    lines=3,
                     max_lines=30,
-                    elem_id="generation_info_box"
+                    elem_id="generation_info_box",
                 )
 
+        # ======================= EVENT WIRING (unchanged logic) =======================
 
+        mode.change(
+            fn=apply_preset,
+            inputs=[mode, previous_mode_state, hires_refine, realism_preset],
+            outputs=[
+                width,
+                height,
+                main_steps,
+                cfg,
+                upscale_factor,
+                detail_steps,
+                hires_refine,
+                realism_preset,
+                previous_mode_state,
+            ],
+            queue=False,
+        )
+
+        aspect_ratio.input(
+            fn=apply_aspect_shortcut,
+            inputs=[
+                aspect_ratio,
+                width,
+                height,
+            ],
+            outputs=[
+                width,
+                height,
+            ],
+            queue=False,
+        )
+
+        swap_dimensions_button.click(
+            fn=swap_width_height,
+            inputs=[
+                width,
+                height,
+                aspect_ratio,
+            ],
+            outputs=[
+                width,
+                height,
+                aspect_ratio,
+            ],
+            queue=False,
+        )
+
+        width.input(
+            fn=reset_aspect_shortcut,
+            inputs=None,
+            outputs=aspect_ratio,
+            queue=False,
+        )
+
+        height.input(
+            fn=reset_aspect_shortcut,
+            inputs=None,
+            outputs=aspect_ratio,
+            queue=False,
+        )
+
+        mode.change(
+            fn=reset_aspect_shortcut,
+            inputs=None,
+            outputs=aspect_ratio,
+            queue=False,
+        )
+
+        face_detailer.change(
+            fn=toggle_face_detailer_controls,
+            inputs=face_detailer,
+            outputs=[
+                face_prompt,
+                face_confidence,
+            ],
+            queue=False,
+        )
+
+        hand_detailer.change(
+            fn=toggle_hand_detailer_controls,
+            inputs=hand_detailer,
+            outputs=[
+                hand_prompt,
+                hand_confidence,
+            ],
+            queue=False,
+        )
 
         send_to_inpaint.click(
             fn=send_original_to_inpaint,
@@ -5183,7 +5335,7 @@ def web():
                 status_code=401,
                 headers={
                     "WWW-Authenticate":
-                    'Basic realm="Juggernaut Studio"'
+                    'Basic realm="Aperture Studio"'
                 },
             )
 

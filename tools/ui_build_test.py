@@ -80,12 +80,23 @@ def main():
     if baseline:
         bdemo, _ = build(baseline)
         bsum = wiring_summary(bdemo)
-        if bsum != summary:
-            print("WIRING MISMATCH vs baseline")
-            print(" baseline:", json.dumps(bsum))
-            ok = False
-        else:
+        if bsum == summary:
             print("wiring identical to baseline ✓")
+        else:
+            # every baseline handler must still exist unchanged; new ones are allowed
+            remaining = list(summary)
+            missing = []
+            for item in bsum:
+                if item in remaining:
+                    remaining.remove(item)
+                else:
+                    missing.append(item)
+            if missing:
+                print("WIRING MISMATCH vs baseline — changed/removed:", json.dumps(missing))
+                print(" baseline:", json.dumps(bsum))
+                ok = False
+            else:
+                print("wiring: all baseline handlers unchanged ✓; added:", json.dumps(remaining))
     print("UI_BUILD_TEST", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 

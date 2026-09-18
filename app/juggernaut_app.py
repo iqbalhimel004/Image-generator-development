@@ -9,6 +9,15 @@ UI_PASSWORD = "414144635h"
 app = modal.App(APP_NAME)
 model_volume = modal.Volume.from_name("juggernaut-models")
 
+# Small config Volume (account-local) holding the hashed portal password.
+# The plaintext password is never stored anywhere once it has been changed
+# from the UI; UI_PASSWORD above is only the fallback while no file exists.
+config_volume = modal.Volume.from_name("aperture-config", create_if_missing=True)
+AUTH_CONFIG_PATH = "/config/auth.json"
+# PBKDF2-SHA256 hash of the admin secret required to change the password
+# (the secret itself is not in the code).
+ADMIN_SECRET_HASH = "pbkdf2_sha256$200000$Wueo4CI1SdLRYUlx16QfVw==$vHM6942jfDavev+tcEIZCVzRGZ2FABkV1rzUfDuCvj8="
+
 # SDXL-family checkpoints available in the UI "Model" dropdown.
 # All paths live on the juggernaut-models Volume (mounted at /models).
 DEFAULT_MODEL_NAME = "Juggernaut XL Ragnarok"
@@ -2495,6 +2504,7 @@ class Model:
     max_containers=1,
     scaledown_window=120,
     timeout=3600,
+    volumes={"/config": config_volume},
 )
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
@@ -4747,6 +4757,30 @@ def web():
                                 interactive=True,
                             )
 
+                            gr.Markdown(
+                                "**🔐 Change password** — requires the current password "
+                                "*and* the admin secret.",
+                                elem_id="pw_help",
+                            )
+                            with gr.Row():
+                                pw_current = gr.Textbox(
+                                    label="Current password", type="password", elem_id="pw_current",
+                                )
+                                pw_secret = gr.Textbox(
+                                    label="Admin secret", type="password", elem_id="pw_secret",
+                                )
+                            with gr.Row():
+                                pw_new = gr.Textbox(
+                                    label="New password", type="password", elem_id="pw_new",
+                                )
+                                pw_confirm = gr.Textbox(
+                                    label="Confirm new password", type="password", elem_id="pw_confirm",
+                                )
+                            pw_button = gr.Button(
+                                "Change password", size="sm", elem_id="pw_change_btn",
+                            )
+                            pw_status = gr.Markdown("", elem_id="pw_status")
+
                         # ---- 🎛 Advanced ----
                         with gr.Accordion(
                             "🎛  Advanced  ·  size, steps, CFG, upscale, refine",
@@ -5275,14 +5309,136 @@ def web():
             show_progress="minimal",
         )
 
+        pw_button.click(
+            fn=change_password,
+            inputs=[pw_current, pw_secret, pw_new, pw_confirm],
+            outputs=[pw_status, pw_current, pw_secret, pw_new, pw_confirm],
+            queue=False,
+        )
+
         demo.queue(
             default_concurrency_limit=1
         )
 
 
     # ========================================================
-    # HTTP BASIC AUTH
+    # HTTP BASIC AUTH  (password hash lives on the config Volume)
     # ========================================================
+
+    import hashlib as _hl
+    import json as _json
+    import os as _os
+    import time as _time
+
+    def _pbkdf2_encode(password, salt=None, iterations=200000):
+        salt = salt or base64.b64encode(_os.urandom(16)).decode()
+        digest = _hl.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations
+        )
+        return f"pbkdf2_sha256${iterations}${salt}${base64.b64encode(digest).decode()}"
+
+    def _pbkdf2_verify(password, encoded):
+        try:
+            algo, iterations, salt, _digest = encoded.split("$", 3)
+            if algo != "pbkdf2_sha256":
+                return False
+            candidate = _pbkdf2_encode(password, salt=salt, iterations=int(iterations))
+            return secrets.compare_digest(candidate, encoded)
+        except Exception:
+            return False
+
+    _auth_state = {"checked": 0.0, "mtime": None, "user": UI_USER, "hash": None}
+
+    def _load_auth_config(force=False):
+        """Re-read /config/auth.json at most every 5 s (tiny file)."""
+        now = _time.monotonic()
+        if not force and now - _auth_state["checked"] < 5.0:
+            return
+        _auth_state["checked"] = now
+        try:
+            mtime = _os.path.getmtime(AUTH_CONFIG_PATH)
+        except OSError:
+            _auth_state.update(mtime=None, user=UI_USER, hash=None)
+            return
+        if mtime == _auth_state["mtime"] and not force:
+            return
+        try:
+            with open(AUTH_CONFIG_PATH, "r", encoding="utf-8") as fh:
+                data = _json.load(fh)
+            _auth_state.update(
+                mtime=mtime,
+                user=str(data.get("username") or UI_USER),
+                hash=str(data.get("password_hash") or "") or None,
+            )
+            print("APERTURE_AUTH config loaded", flush=True)
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_AUTH config unreadable, using fallback: {error!r}", flush=True)
+            _auth_state.update(mtime=None, user=UI_USER, hash=None)
+
+    def _check_login(username, password):
+        _load_auth_config()
+        if not secrets.compare_digest(username, _auth_state["user"]):
+            return False
+        if _auth_state["hash"]:
+            return _pbkdf2_verify(password, _auth_state["hash"])
+        return secrets.compare_digest(password, UI_PASSWORD)
+
+    _pw_guard = {"failures": 0, "locked_until": 0.0}
+
+    def change_password(current_pw, admin_secret, new_pw, confirm_pw):
+        """UI handler: needs the current password AND the admin secret."""
+        clear = ("", "", "", "")
+        now = _time.monotonic()
+        if now < _pw_guard["locked_until"]:
+            wait = int(_pw_guard["locked_until"] - now) + 1
+            return (f"⛔ Too many failed attempts. Try again in {wait} s.",) + clear
+
+        current_pw = (current_pw or "").strip()
+        admin_secret = (admin_secret or "").strip()
+        new_pw = (new_pw or "").strip()
+        confirm_pw = (confirm_pw or "").strip()
+
+        ok = _check_login(_auth_state["user"], current_pw) and _pbkdf2_verify(
+            admin_secret, ADMIN_SECRET_HASH
+        )
+        if not ok:
+            _pw_guard["failures"] += 1
+            if _pw_guard["failures"] >= 5:
+                _pw_guard["failures"] = 0
+                _pw_guard["locked_until"] = now + 60
+            print("APERTURE_AUTH password change refused (bad current password / secret)", flush=True)
+            return ("❌ Current password or admin secret is wrong. Nothing changed.",) + clear
+
+        if len(new_pw) < 6:
+            return ("❌ New password must be at least 6 characters.",) + clear
+        if new_pw != confirm_pw:
+            return ("❌ New password and confirmation do not match.",) + clear
+        if new_pw == current_pw:
+            return ("ℹ️ New password is the same as the current one. Nothing changed.",) + clear
+        if ":" in new_pw:
+            return ("❌ The password cannot contain ':' (HTTP Basic auth limitation).",) + clear
+
+        try:
+            _os.makedirs(_os.path.dirname(AUTH_CONFIG_PATH), exist_ok=True)
+            payload = {
+                "username": _auth_state["user"],
+                "password_hash": _pbkdf2_encode(new_pw),
+                "updated_utc": _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
+            }
+            with open(AUTH_CONFIG_PATH, "w", encoding="utf-8") as fh:
+                _json.dump(payload, fh)
+            config_volume.commit()
+            _load_auth_config(force=True)
+            _pw_guard["failures"] = 0
+            print("APERTURE_AUTH password changed", flush=True)
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_AUTH password change FAILED: {error!r}", flush=True)
+            return (f"❌ Could not save the new password: {error}",) + clear
+
+        return (
+            "✅ Password changed. Reload the page and sign in with the new password "
+            "(your browser still holds the old one).",
+        ) + clear
 
     fastapi_app = FastAPI()
 
@@ -5314,17 +5470,7 @@ def web():
                     decoded.split(":", 1)
                 )
 
-                valid = (
-                    secrets.compare_digest(
-                        username,
-                        UI_USER,
-                    )
-                    and
-                    secrets.compare_digest(
-                        password,
-                        UI_PASSWORD,
-                    )
-                )
+                valid = _check_login(username, password)
 
             except Exception:
                 valid = False
