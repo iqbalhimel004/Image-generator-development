@@ -1,19 +1,23 @@
-### run 35375163633 · Fri Sep 18 17:34:57 UTC 2026 · # JOB 57: [B] READ-ONLY follow-up: does the with_options pool restore its snapshot on the 2nd cold start? + cold ready() timing. No deploy. A untouched.
-== A2) 2nd COLD via with_options (web path) ==
-INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 59.9}]
-A2 wall=60s
-stopping ta-01M2TSC9300WX8QKVNVDWCRF0R
-== E) cold ready() only, with_options pool ==
-ready() cold: 28.7s
-ready() warm: 0.13s
-== F) translator cold/warm ==
-translate cold: 8.0s engine=Gemini (gemini-3.5-flash-lite)
-translate warm: 3.8s
-== G) web container cold (HTTP) ==
-http 401 6110 ms
-http 401 268 ms
-stopping ta-01M2TSFPRWH2JS6HRH1QJKFDTR
-stopping ta-01M2TSFB0QMFD9E15MM8THP4KR
-stopping ta-01M2TSENFWDSJ7Z5PEZ21AZEBR
+### run 35377348795 · Fri Sep 18 17:57:33 UTC 2026 · # JOB 58: [B] build test -> (if PASS) golden backup -> deploy v31 (speed plan: scaledown 600s GPU/web, page-open GPU wake, Gemini direct from web, working-model memory) -> stop containers -> PRE-WARM the web GPU pool (creates the snapshot so the user's first image is not 2 min). A untouched.
+syntax OK
+components=109 dependencies=17 title='Aperture Studio'
+elem_ids: acc_account, acc_advanced, acc_detailer, acc_settings, chip_realism, chip_translate, desktop_controls, desktop_output, desktop_workspace, download_original_btn, face_prompt_box, gallery_actions, generate_button, generated_gallery, generation_info_box, hand_prompt_box, hdr_gpu, hdr_model, inpaint_button, inpaint_editor, inpaint_help, inpaint_negative_box, inpaint_progress, inpaint_prompt_box, lightbox_open_btn, main_tabs, mode_radio, negative_box, original_file_link, progress_display, prompt_box, prompt_chips, pw_change_btn, pw_confirm, pw_current, pw_help, pw_new, pw_secret, pw_status, studio_brand, studio_header, wake_gpu
+wiring: [["apply_aspect_shortcut", 3, 2], ["apply_preset", 4, 9], ["change_password", 4, 5], ["generate_stream", 27, 3], ["inpaint_stream", 17, 4], ["js-only", 0, 0], ["js-only", 1, 0], ["prewarm_gpu", 2, 1], ["reset_aspect_shortcut", 0, 1], ["reset_aspect_shortcut", 0, 1], ["reset_aspect_shortcut", 0, 1], ["selected_original_download_both", 0, 2], ["send_original_to_inpaint", 1, 1], ["shrink_editor_value", 1, 1], ["swap_width_height", 3, 3], ["toggle_face_detailer_controls", 1, 2], ["toggle_hand_detailer_controls", 1, 2]]
+new /
+wiring: all baseline handlers unchanged ✓; added: [["change_password", 4, 5], ["js-only", 1, 0], ["prewarm_gpu", 2, 1]]
+UI_BUILD_TEST PASS
+downloaded 1 files from juggernaut-models:/juggernaut_app.py
+  FILE           107  golden/stable-2026-09-18_17-57-53/RESTORE_POINT.txt
+  FILE        188762  golden/stable-2026-09-18_17-57-53/juggernaut_app.py
+✓ App deployed in 2.274s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+== PRE-WARM web GPU pool (snapshot creation) ==
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 138.9}]
+prewarm wall=139s
+== direct Gemini check via web (login + tiny translation is exercised on first generation; here: ping only) ==
+web http 401
 done
 ### exit=0
