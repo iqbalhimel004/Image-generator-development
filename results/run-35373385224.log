@@ -1,0 +1,62 @@
+### run 35373385224 · Fri Sep 18 17:17:05 UTC 2026 · # JOB 56: [B] READ-ONLY cold-start diagnosis (no deploy). Measures cold/warm generation via with_options variant (web path) and plain Model, captures container logs. A untouched.
+== deploy history (most recent first) ==
+┏━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━┓
+┃ Version ┃ Time deployed        ┃ Client ┃ Deployed by    ┃ Commit   ┃
+┡━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━┩
+│ v37     │ 2026-09-18 16:40 UTC │ 1.5.5  │ iqbal-himel018 │ 70ac3f8* │
+│ v36     │ 2026-09-18 16:33 UTC │ 1.5.5  │ iqbal-himel018 │ 03a8db6* │
+│ v35     │ 2026-09-18 15:52 UTC │ 1.5.5  │ iqbal-himel018 │ 4816b8e* │
+│ v34     │ 2026-09-18 15:34 UTC │ 1.5.5  │ iqbal-himel018 │ 8a46ad1* │
+│ v33     │ 2026-09-18 15:13 UTC │ 1.5.5  │ iqbal-himel018 │ d76651c* │
+│ v32     │ 2026-09-18 15:06 UTC │ 1.5.5  │ iqbal-himel018 │ 6f6fb6c* │
+│ v31     │ 2026-09-18 14:59 UTC │ 1.5.5  │ iqbal-himel018 │ 69b993d* │
+│ v30     │ 2026-09-18 14:20 UTC │ 1.5.5  │ iqbal-himel018 │ dfed72c* │
+│ v29     │ 2026-09-18 14:12 UTC │ 1.5.5  │ iqbal-himel018 │ 82e6031* │
+│ v28     │ 2026-09-18 09:17 UTC │ 1.5.5  │ iqbal-himel018 │ 446eb8d* │
+│ v27     │ 2026-09-18 09:10 UTC │ 1.5.5  │ iqbal-himel018 │ e8cab7b* │
+│ v26     │ 2026-09-18 08:09 UTC │ 1.5.5  │ iqbal-himel018 │ cd16704* │
+│ v25     │ 2026-09-18 08:02 UTC │ 1.5.5  │ iqbal-himel018 │ bf8fe9f* │
+│ v24     │ 2026-09-17 21:28 UTC │ 1.5.5  │ iqbal-himel018 │ 1f496f1* │
+│ v23     │ 2026-09-17 20:57 UTC │ 1.5.5  │ iqbal-himel018 │ 00d05c3* │
+│ v22     │ 2026-09-17 20:45 UTC │ 1.5.5  │ iqbal-himel018 │ 72b6d3e* │
+│ v21     │ 2026-09-17 19:58 UTC │ 1.5.5  │ iqbal-himel018 │ 8bc18f1* │
+│ v20     │ 2026-09-17 15:06 UTC │ 1.5.5  │ iqbal-himel018 │ f0128f5* │
+│ v19     │ 2026-09-15 18:44 UTC │ 1.5.5  │ iqbal-himel018 │ 9490f00* │
+│ v18     │ 2026-09-15 18:03 UTC │ 1.5.5  │ iqbal-himel018 │ 3d9053d* │
+│ v17     │ 2026-09-15 17:49 UTC │ 1.5.5  │ iqbal-himel018 │ 3659791* │
+│ v16     │ 2026-09-15 17:03 UTC │ 1.5.5  │ iqbal-himel018 │ b551cbf* │
+== containers now ==
+                          Active Containers in environment:                     
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━
+┃ Container ID                  ┃ App ID                    ┃ App Name ┃ Start T
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━
+└───────────────────────────────┴───────────────────────────┴──────────┴────────
+== A) COLD via with_options (web path) ==
+Traceback (most recent call last):
+  File "/home/runner/work/Image-generator-development/Image-generator-development/tools/bench.py", line 15, in <module>
+ModuleNotFoundError: No module named 'PIL'
+A wall=1s
+== B) WARM via with_options ==
+    from PIL import Image
+ModuleNotFoundError: No module named 'PIL'
+B wall=0s
+== C) plain Model right after (is it the same container?) ==
+    from PIL import Image
+ModuleNotFoundError: No module named 'PIL'
+C wall=0s
+== containers after ==
+                          Active Containers in environment:                     
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━
+┃ Container ID                  ┃ App ID                    ┃ App Name ┃ Start T
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━
+└───────────────────────────────┴───────────────────────────┴──────────┴────────
+== D) COLD via plain Model ==
+Traceback (most recent call last):
+  File "/home/runner/work/Image-generator-development/Image-generator-development/tools/bench.py", line 15, in <module>
+ModuleNotFoundError: No module named 'PIL'
+D wall=0s
+== container logs: startup / snapshot lines ==
+== all STARTUP_TIMING lines ==
+== log line count: 119 ==
+done
+### exit=0
