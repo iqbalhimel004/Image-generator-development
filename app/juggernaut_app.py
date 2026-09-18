@@ -4514,14 +4514,17 @@ def web():
 
   // ---- session heartbeat: sign this device out when the password changes ----
   var signedOut = false;
-  function showSignedOut() {
+  function showSignedOut(reason) {
     if (signedOut) return; signedOut = true;
+    var msg = reason === 'expired'
+      ? 'Signed out after 30 minutes of inactivity. Reloading &mdash; please sign in again.'
+      : 'The password was changed. Reloading &mdash; sign in with the new password.';
     var o = document.createElement('div');
     o.id = 'jug-signed-out';
     o.style.cssText = 'position:fixed;inset:0;z-index:100010;background:rgba(6,6,8,.96);color:#e7eaf0;display:flex;align-items:center;justify-content:center;text-align:center;font-family:Inter,system-ui,sans-serif;padding:24px';
     o.innerHTML = '<div><div style="font-size:34px;margin-bottom:10px">&#128274;</div>' +
       '<div style="font-size:18px;font-weight:700;margin-bottom:6px">Signed out</div>' +
-      '<div style="color:#8b93a7;font-size:14px">The password was changed. Reloading &mdash; sign in with the new password.</div></div>';
+      '<div style="color:#8b93a7;font-size:14px">' + msg + '</div></div>';
     document.body.appendChild(o);
     setTimeout(function () { location.reload(); }, 2500);
   }
@@ -4529,7 +4532,7 @@ def web():
     if (signedOut) return;
     try {
       fetch(new URL('/auth/ping', location.origin).toString(), { cache: 'no-store', credentials: 'same-origin' })
-        .then(function (r) { if (r.status === 401) showSignedOut(); })
+        .then(function (r) { if (r.status === 401) showSignedOut(r.headers.get('X-Auth-Reason') || 'invalid'); })
         .catch(function () {});
     } catch (e) {}
   }
@@ -4553,18 +4556,25 @@ def web():
 
     /* header */
     #studio_header { align-items: center !important; gap: 12px !important; margin-bottom: 6px !important; }
-    #studio_brand { flex: 1 1 auto !important; min-width: 0 !important; }
+    #studio_brand { flex: 1 0 auto !important; min-width: max-content !important; }
     #studio_brand .block, #studio_brand .prose { background: transparent !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; }
     .st-brand { display: flex; align-items: center; gap: 12px; }
     .st-logo { width: 36px; height: 36px; border-radius: 10px; flex: 0 0 36px;
                background: radial-gradient(circle at 30% 30%, #ffbf47, #b86e00 70%);
                display: grid; place-items: center; color: #1a1200; font-size: 20px; font-weight: 700; }
     .st-name { font-size: 20px; font-weight: 700; color: #e7eaf0; letter-spacing: .2px; line-height: 1.2; white-space: nowrap; }
-    @media (max-width: 1180px) { .st-sub { display: none; } }
+    @media (max-width: 1180px) {
+        .st-sub { display: none; }
+        /* brand on its own row, the two dropdowns side by side below it */
+        #studio_header { flex-wrap: wrap !important; }
+        #studio_brand { flex: 1 1 100% !important; }
+        #studio_header > .form { flex: 1 1 100% !important; }
+        #hdr_model, #hdr_gpu { flex: 1 1 0 !important; min-width: 0 !important; }
+    }
     #acc_account { margin-top: 12px !important; }
     .st-sub { font-size: 12.5px; color: #8b93a7; margin-top: 2px; }
     #studio_header { display: flex !important; flex-wrap: nowrap !important; }
-    #studio_header > .form { display: flex !important; flex-direction: row !important; flex: 0 0 auto !important;
+    #studio_header > .form { display: flex !important; flex-direction: row !important; flex: 0 1 auto !important; min-width: 0 !important;
                              gap: 8px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
     #hdr_model, #hdr_gpu { flex: 0 0 auto !important; width: auto !important; }
     #hdr_model .block, #hdr_gpu .block { padding: 0 !important; background: transparent !important; border: 0 !important; }
@@ -4679,6 +4689,53 @@ def web():
         return secrets.compare_digest(password, UI_PASSWORD)
 
     _pw_guard = {"failures": 0, "locked_until": 0.0}
+
+    # ---- idle session (HTTP Basic auth is stateless, so we add a signed cookie) ----
+    SESSION_IDLE_SECONDS = 30 * 60
+    SESSION_COOKIE = "aps"
+    SESSION_KEY_PATH = "/config/session.key"
+    _session_state = {"key": None}
+
+    def _session_key():
+        if _session_state["key"]:
+            return _session_state["key"]
+        try:
+            with open(SESSION_KEY_PATH, "rb") as fh:
+                key = fh.read().strip()
+            if len(key) < 32:
+                raise ValueError("short key")
+        except Exception:
+            key = base64.b64encode(_os.urandom(32))
+            try:
+                _os.makedirs(_os.path.dirname(SESSION_KEY_PATH), exist_ok=True)
+                with open(SESSION_KEY_PATH, "wb") as fh:
+                    fh.write(key)
+                config_volume.commit()
+            except Exception as error:  # noqa: BLE001
+                print(f"APERTURE_AUTH session key not persisted: {error!r}", flush=True)
+        _session_state["key"] = key
+        return key
+
+    def _session_token(ts):
+        import hmac as _hmac
+        sig = _hmac.new(_session_key(), str(ts).encode(), _hl.sha256).hexdigest()[:32]
+        return f"{ts}.{sig}"
+
+    def _session_token_ts(token):
+        """Return the timestamp inside a valid token, else None."""
+        import hmac as _hmac
+        try:
+            ts_str, sig = token.split(".", 1)
+            ts = int(ts_str)
+            good = _hmac.new(_session_key(), str(ts).encode(), _hl.sha256).hexdigest()[:32]
+            return ts if _hmac.compare_digest(good, sig) else None
+        except Exception:
+            return None
+
+    _NO_ACTIVITY_PREFIXES = ("/auth/ping", "/assets/", "/theme.css", "/favicon", "/gradio_api/heartbeat/", "/gradio_api/queue/data")
+
+    def _counts_as_activity(path):
+        return not path.startswith(_NO_ACTIVITY_PREFIXES)
 
     def change_password(current_pw, admin_secret, new_pw, confirm_pw):
         """UI handler: needs the current password AND the admin secret."""
@@ -5510,9 +5567,27 @@ def web():
             except Exception:
                 valid = False
 
-        if request.url.path == "/auth/ping":
-            # Heartbeat used by the page to notice a password change on any device.
-            return Response(status_code=204 if valid else 401, headers={"Cache-Control": "no-store"})
+        path = request.url.path
+        now = int(_time.time())
+        cookie = request.cookies.get(SESSION_COOKIE)
+        token_ts = _session_token_ts(cookie) if cookie else None
+        session_active = token_ts is not None and (now - token_ts) <= SESSION_IDLE_SECONDS
+
+        if path == "/auth/ping":
+            # Heartbeat: lets every open page notice a password change or an idle timeout.
+            # Never refreshes the session and never clears the cookie.
+            if not valid:
+                reason = "invalid"
+            elif cookie and not session_active:
+                reason = "expired"
+            elif not cookie:
+                reason = "expired"
+            else:
+                reason = "ok"
+            return Response(
+                status_code=204 if reason == "ok" else 401,
+                headers={"Cache-Control": "no-store", "X-Auth-Reason": reason},
+            )
 
         if not valid:
 
@@ -5524,7 +5599,34 @@ def web():
                 },
             )
 
-        return await call_next(request)
+        if cookie is not None and not session_active:
+            # Idle for more than SESSION_IDLE_SECONDS (or a stale/foreign cookie):
+            # drop the cookie and make the browser ask for the password again.
+            print("APERTURE_AUTH session expired -> re-login required", flush=True)
+            response = Response(
+                status_code=401,
+                headers={
+                    "WWW-Authenticate": 'Basic realm="Aperture Studio"',
+                    "Cache-Control": "no-store",
+                },
+            )
+            response.delete_cookie(SESSION_COOKIE, path="/")
+            return response
+
+        response = await call_next(request)
+
+        # Fresh login (no cookie) or active session: (re)issue the sliding cookie.
+        if cookie is None or _counts_as_activity(path):
+            response.set_cookie(
+                SESSION_COOKIE,
+                _session_token(now),
+                max_age=SESSION_IDLE_SECONDS + 60,
+                path="/",
+                httponly=True,
+                secure=True,
+                samesite="lax",
+            )
+        return response
 
     return gr.mount_gradio_app(
         fastapi_app,
