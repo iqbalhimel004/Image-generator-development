@@ -612,6 +612,319 @@ web_image = (
 
 
 # ============================================================
+# MODEL MANAGER: DOWNLOAD + VERIFY + STAGE (admin only, CPU)
+# ============================================================
+#
+# New checkpoints are downloaded into a staging folder on the models Volume,
+# verified (size, safetensors header, SDXL key signature) and recorded in
+# /config/models.json with status "staged". Nothing becomes selectable in the
+# UI until a later admin step activates it, and existing files are never
+# overwritten, so a bad download cannot affect generation.
+
+MODEL_STAGING_DIR = "/models/checkpoints/staging"
+CIVITAI_KEY_PATH = "/config/civitai_api_key"
+MODEL_DOWNLOAD_HOSTS = ("huggingface.co", "civitai.com", "www.civitai.com")
+MODEL_MIN_BYTES = 1_000_000_000   # SDXL fp16 checkpoints are ~6.5 GB; below 1 GB is not one
+MODEL_MAX_BYTES = 15_000_000_000
+MODEL_REGISTRY_BACKUPS = 5
+
+
+def _model_slug(name):
+    import re
+    slug = re.sub(r"[^A-Za-z0-9]+", "_", str(name or "")).strip("_")
+    return slug[:80]
+
+
+def read_model_registry_file():
+    """Raw registry dict (all statuses) or an empty v1 skeleton. Never raises."""
+    import json
+    import os
+
+    try:
+        if os.path.isfile(MODEL_REGISTRY_PATH):
+            with open(MODEL_REGISTRY_PATH, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict) and isinstance(data.get("models"), list):
+                return data
+            print("APERTURE_MODELS registry file has wrong shape; starting fresh", flush=True)
+    except Exception as error:  # noqa: BLE001
+        print(f"APERTURE_MODELS registry file unreadable; starting fresh: {error!r}", flush=True)
+    return {"version": 1, "models": []}
+
+
+def write_model_registry_file(data):
+    """Back up the current registry, then write `data` atomically and commit."""
+    import glob
+    import json
+    import os
+    import shutil
+    import time
+
+    os.makedirs(os.path.dirname(MODEL_REGISTRY_PATH), exist_ok=True)
+    if os.path.isfile(MODEL_REGISTRY_PATH):
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+        shutil.copyfile(MODEL_REGISTRY_PATH, f"{MODEL_REGISTRY_PATH}.bak-{stamp}")
+        backups = sorted(glob.glob(f"{MODEL_REGISTRY_PATH}.bak-*"))
+        for old in backups[:-MODEL_REGISTRY_BACKUPS]:
+            os.remove(old)
+    tmp = MODEL_REGISTRY_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+    os.replace(tmp, MODEL_REGISTRY_PATH)
+    config_volume.commit()
+
+
+def _validate_download_url(url):
+    """Return (normalised_url, host) or raise ValueError."""
+    from urllib.parse import urlparse
+
+    url = str(url or "").strip()
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in MODEL_DOWNLOAD_HOSTS:
+        raise ValueError(
+            "URL must be an https link on huggingface.co or civitai.com"
+        )
+    if host == "huggingface.co" and "/blob/" in parsed.path:
+        url = url.replace("/blob/", "/resolve/", 1)
+    return url, host
+
+
+def _inspect_safetensors_header(path):
+    """Return the set of tensor names in a .safetensors file after checking that
+    the file is complete: every tensor's data_offsets must lie inside the file
+    and the data section must end exactly at EOF. Raises ValueError otherwise."""
+    import json
+    import os
+    import struct
+
+    file_size = os.path.getsize(path)
+    with open(path, "rb") as fh:
+        head = fh.read(8)
+        if len(head) < 8:
+            raise ValueError("file too small to be a safetensors checkpoint")
+        (header_len,) = struct.unpack("<Q", head)
+        if header_len <= 0 or header_len > 100_000_000 or 8 + header_len > file_size:
+            raise ValueError("invalid safetensors header length (not a safetensors file)")
+        header = json.loads(fh.read(header_len).decode("utf-8"))
+    if not isinstance(header, dict):
+        raise ValueError("invalid safetensors header")
+    data_end = 0
+    tensors = 0
+    for key, meta in header.items():
+        if key == "__metadata__":
+            continue
+        offsets = meta.get("data_offsets") if isinstance(meta, dict) else None
+        if (
+            not isinstance(offsets, list) or len(offsets) != 2
+            or not all(isinstance(o, int) and o >= 0 for o in offsets)
+            or offsets[0] > offsets[1]
+        ):
+            raise ValueError(f"invalid data_offsets for tensor {key!r}")
+        data_end = max(data_end, offsets[1])
+        tensors += 1
+    if tensors == 0:
+        raise ValueError("safetensors header lists no tensors")
+    expected_size = 8 + header_len + data_end
+    if expected_size != file_size:
+        raise ValueError(
+            f"file is incomplete or corrupt: header expects {expected_size} bytes, "
+            f"file has {file_size}"
+        )
+    return set(header.keys())
+
+
+class _HttpsOnlyRedirectHandler:
+    """Factory for a urllib redirect handler that allows at most `limit`
+    redirects and only to https URLs with a real hostname (no IP literals,
+    no scheme downgrade). Defined lazily so the module imports without urllib."""
+
+    @staticmethod
+    def build(limit=5):
+        import ipaddress
+        import urllib.request
+        from urllib.parse import urlparse
+
+        class Handler(urllib.request.HTTPRedirectHandler):
+            max_redirections = limit
+
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                parsed = urlparse(newurl)
+                host = (parsed.hostname or "").lower()
+                if parsed.scheme != "https" or not host:
+                    raise ValueError(f"refusing redirect to non-https URL: {newurl.split('?', 1)[0]}")
+                try:
+                    ipaddress.ip_address(host)
+                except ValueError:
+                    pass
+                else:
+                    raise ValueError("refusing redirect to an IP-literal host")
+                if host in ("localhost",) or host.endswith((".local", ".internal")):
+                    raise ValueError("refusing redirect to an internal host")
+                return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+        return Handler()
+
+
+def _check_sdxl_signature(keys):
+    """Raise ValueError unless the tensor names look like an SDXL checkpoint."""
+    has_unet = any(k.startswith("model.diffusion_model.") for k in keys)
+    has_clip_g = any(
+        k.startswith("conditioner.embedders.1.") or k.startswith("text_encoder_2.")
+        for k in keys
+    )
+    if any(k.startswith("cond_stage_model.") for k in keys) and not has_clip_g:
+        raise ValueError("this is a Stable Diffusion 1.x/2.x checkpoint, not SDXL")
+    if not (has_unet and has_clip_g):
+        raise ValueError("tensor names do not match an SDXL checkpoint")
+
+
+@app.function(
+    image=web_image,
+    cpu=1.0,
+    memory=2048,
+    timeout=3600,
+    volumes={"/models": model_volume, "/config": config_volume},
+)
+def download_checkpoint(url, name):
+    """Download → verify → stage one SDXL checkpoint. Always returns a result
+    dict ({"ok": bool, "message": str[, "entry": dict]}); never raises.
+    Never overwrites an existing checkpoint; on any failure nothing is left behind."""
+    import hashlib
+    import os
+    import time
+    import urllib.request
+    from urllib.parse import urlencode, urlparse, parse_qsl, urlunparse
+
+    started = time.monotonic()
+    part_path = final_path = None
+    final_present = False  # True once the file sits at final_path (committed or not)
+
+    def fail(message):
+        print(f"APERTURE_MODELS download FAILED name={name!r}: {message}", flush=True)
+        return {"ok": False, "message": message}
+
+    try:
+        name = " ".join(str(name or "").split())
+        slug = _model_slug(name)
+        if not name or not slug:
+            return fail("Model name is empty or has no letters/digits.")
+        try:
+            url, host = _validate_download_url(url)
+        except ValueError as error:
+            return fail(str(error))
+
+        config_volume.reload()
+        model_volume.reload()
+        registry = read_model_registry_file()
+        taken = {m.get("name") for m in registry["models"] if isinstance(m, dict)}
+        if name in MODEL_REGISTRY or name in taken:
+            return fail(f"A model named '{name}' already exists.")
+        os.makedirs(MODEL_STAGING_DIR, exist_ok=True)
+        final_path = os.path.join(MODEL_STAGING_DIR, f"{slug}.safetensors")
+        part_path = final_path + ".part"
+        if os.path.exists(final_path):
+            return fail(f"File already exists on the Volume: {final_path}")
+        # O_EXCL: a second download of the same slug cannot run concurrently.
+        try:
+            part_fd = os.open(part_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            part_path = None  # not ours; do not delete it in cleanup
+            return fail("A download for this model is already in progress.")
+
+        if host.endswith("civitai.com"):
+            # Civitai wants the API key as a query parameter (it survives the
+            # redirect to their storage; an Authorization header would not).
+            key = ""
+            try:
+                with open(CIVITAI_KEY_PATH, "r", encoding="utf-8") as fh:
+                    key = fh.read().strip()
+            except OSError:
+                pass
+            if key:
+                parts = urlparse(url)
+                query = dict(parse_qsl(parts.query))
+                query["token"] = key
+                url = urlunparse(parts._replace(query=urlencode(query)))
+
+        opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler.build(limit=5))
+        request = urllib.request.Request(url, headers={"User-Agent": "ApertureStudio/1.0"})
+        digest = hashlib.sha256()
+        size = 0
+        declared = None
+        with opener.open(request, timeout=60) as resp, os.fdopen(part_fd, "wb") as out:
+            declared_raw = resp.headers.get("Content-Length")
+            if declared_raw and declared_raw.isdigit():
+                declared = int(declared_raw)
+                if declared > MODEL_MAX_BYTES:
+                    raise ValueError(f"file too large ({declared / 1e9:.1f} GB)")
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "text/html" in ctype:
+                raise ValueError(
+                    "server returned a web page instead of a file (login required? "
+                    "for Civitai save your API key in the Model Manager first)"
+                )
+            while True:
+                chunk = resp.read(8 * 1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                digest.update(chunk)
+                size += len(chunk)
+                if size > MODEL_MAX_BYTES:
+                    raise ValueError("file exceeds the 15 GB limit")
+        if declared is not None and size != declared:
+            raise ValueError(
+                f"download incomplete: got {size} of {declared} bytes"
+            )
+        if size < MODEL_MIN_BYTES:
+            raise ValueError(f"file too small for an SDXL checkpoint ({size / 1e6:.0f} MB)")
+        keys = _inspect_safetensors_header(part_path)  # also checks completeness
+        _check_sdxl_signature(keys)
+        if os.path.exists(final_path):  # re-check right before the rename
+            raise ValueError(f"File appeared on the Volume during download: {final_path}")
+        os.replace(part_path, final_path)
+        part_path = None
+        final_present = True  # set BEFORE commit: a failed commit must still clean up
+        model_volume.commit()
+
+        entry = {
+            "name": name,
+            "path": final_path,
+            "status": "staged",
+            "source_url": url.split("?", 1)[0],
+            "sha256": digest.hexdigest(),
+            "size": size,
+            "added_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        registry = read_model_registry_file()
+        registry["models"].append(entry)
+        write_model_registry_file(registry)
+        print(
+            f"APERTURE_MODELS staged name={name!r} size={size} "
+            f"seconds={time.monotonic() - started:.0f}",
+            flush=True,
+        )
+        return {"ok": True, "message": f"Staged '{name}' ({size / 1e9:.2f} GB).", "entry": entry}
+
+    except Exception as error:  # noqa: BLE001
+        # Leave nothing behind: partial file, or a committed checkpoint whose
+        # registry entry could not be written (otherwise a retry would be refused).
+        if part_path:
+            try:
+                os.remove(part_path)
+            except OSError:
+                pass
+        if final_present and final_path:
+            try:
+                os.remove(final_path)
+                model_volume.commit()
+            except Exception as cleanup_error:  # noqa: BLE001
+                print(f"APERTURE_MODELS cleanup of {final_path} failed: {cleanup_error!r}", flush=True)
+        return fail(f"Download/verification failed: {error}")
+
+
+# ============================================================
 # GPU WORKER
 # ============================================================
 
@@ -5005,6 +5318,114 @@ def web():
             "signed out within ~20 s and asked for the new password.",
         ) + clear
 
+    # ---- Model Manager (admin secret required for every action) ----
+
+    def _admin_ok(admin_secret):
+        """Verify the admin secret with the same lockout counter as password changes.
+        Returns an error string, or None when the secret is valid."""
+        now = _time.monotonic()
+        if now < _pw_guard["locked_until"]:
+            wait = int(_pw_guard["locked_until"] - now) + 1
+            return f"⛔ Too many failed attempts. Try again in {wait} s."
+        if not _pbkdf2_verify((admin_secret or "").strip(), ADMIN_SECRET_HASH):
+            _pw_guard["failures"] += 1
+            if _pw_guard["failures"] >= 5:
+                _pw_guard["failures"] = 0
+                _pw_guard["locked_until"] = now + 60
+            print("APERTURE_MODELS admin action refused (bad admin secret)", flush=True)
+            return "❌ Admin secret is wrong. Nothing changed."
+        _pw_guard["failures"] = 0
+        return None
+
+    def models_table_markdown():
+        """Built-ins plus every registry entry (all statuses) as a Markdown table."""
+        try:
+            config_volume.reload()
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_MODELS volume reload skipped: {error!r}", flush=True)
+        rows = ["| Model | Status | Size | Added |", "|---|---|---|---|"]
+        for built_in in MODEL_REGISTRY:
+            rows.append(f"| {built_in} | built-in | — | — |")
+        for entry in read_model_registry_file()["models"]:
+            if not isinstance(entry, dict):
+                continue
+            size = entry.get("size")
+            size_txt = f"{size / 1e9:.2f} GB" if isinstance(size, (int, float)) else "—"
+            rows.append(
+                f"| {entry.get('name', '?')} | {entry.get('status', '?')} | {size_txt} | "
+                f"{str(entry.get('added_utc', '—'))[:10]} |"
+            )
+        return "\n".join(rows)
+
+    def refresh_models_table():
+        return models_table_markdown()
+
+    def stage_model(url, name, admin_secret):
+        """Streams status while the CPU downloader function runs; the admin
+        secret field is always cleared."""
+        error = _admin_ok(admin_secret)
+        if error:
+            yield error, gr.update(), ""
+            return
+        url = (url or "").strip()
+        name = " ".join((name or "").split())
+        if not url or not name:
+            yield "❌ Both the checkpoint URL and a display name are required.", gr.update(), ""
+            return
+        started = _time.monotonic()
+        yield f"⏳ Starting download of **{name}** …", gr.update(), ""
+        try:
+            call = download_checkpoint.spawn(url, name)
+            while True:
+                try:
+                    result = call.get(timeout=10)
+                    break
+                except TimeoutError:
+                    # Poll timeout only (FunctionCall.get raises the builtin
+                    # TimeoutError). Modal's own exceptions — including
+                    # FunctionTimeoutError when the remote job exceeds its 3600 s
+                    # limit — are NOT subclasses of it and propagate to the
+                    # handler below as terminal failures.
+                    elapsed = int(_time.monotonic() - started)
+                    if elapsed > 3900:  # remote limit is 3600 s; never poll forever
+                        raise RuntimeError("download job did not finish within 65 minutes")
+                    yield (
+                        f"⏳ Downloading and verifying **{name}** … {elapsed} s elapsed "
+                        "(a 6.5 GB checkpoint typically takes 2–6 minutes)"
+                    ), gr.update(), ""
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_MODELS stage_model FAILED: {error!r}", flush=True)
+            yield f"❌ Download job failed: {error}", models_table_markdown(), ""
+            return
+        if result.get("ok"):
+            yield f"✅ {result['message']} It is *staged*; activation comes in the next step.", models_table_markdown(), ""
+        else:
+            yield f"❌ {result.get('message', 'unknown error')}", models_table_markdown(), ""
+
+    def save_civitai_key(api_key, admin_secret):
+        """Outputs: status, cleared key field, cleared admin-secret field."""
+        error = _admin_ok(admin_secret)
+        if error:
+            return error, "", ""
+        api_key = (api_key or "").strip()
+        try:
+            if api_key:
+                _os.makedirs(_os.path.dirname(CIVITAI_KEY_PATH), exist_ok=True)
+                with open(CIVITAI_KEY_PATH, "w", encoding="utf-8") as fh:
+                    fh.write(api_key)
+                message = "✅ Civitai API key saved."
+            else:
+                try:
+                    _os.remove(CIVITAI_KEY_PATH)
+                except FileNotFoundError:
+                    pass
+                message = "✅ Civitai API key removed."
+            config_volume.commit()
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_MODELS civitai key save FAILED: {error!r}", flush=True)
+            return f"❌ Could not save the key: {error}", "", ""
+        return message, "", ""
+
 
     STUDIO_THEME = gr.themes.Base(
         primary_hue=gr.themes.colors.amber,
@@ -5496,6 +5917,38 @@ def web():
                     )
                     pw_status = gr.Markdown("", elem_id="pw_status")
 
+                with gr.Accordion("🧩  Models  ·  admin", open=False, elem_id="acc_models"):
+                    gr.Markdown(
+                        "Add an SDXL checkpoint from **huggingface.co** or **civitai.com**. "
+                        "It is downloaded to a staging folder, verified and listed as *staged*; "
+                        "it only becomes selectable after activation. Viewing the list is open; "
+                        "every **change** (download, key) needs the **admin secret**.",
+                        elem_id="mm_help",
+                    )
+                    mm_table = gr.Markdown(models_table_markdown(), elem_id="mm_table")
+                    mm_refresh_btn = gr.Button("Refresh list", size="sm", elem_id="mm_refresh_btn")
+                    with gr.Row():
+                        mm_url = gr.Textbox(
+                            label="Checkpoint URL (.safetensors)", elem_id="mm_url", scale=3,
+                        )
+                        mm_name = gr.Textbox(
+                            label="Display name", elem_id="mm_name", scale=2,
+                        )
+                    with gr.Row():
+                        mm_secret = gr.Textbox(
+                            label="Admin secret", type="password", elem_id="mm_secret",
+                        )
+                        mm_stage_btn = gr.Button(
+                            "Download & verify", size="sm", variant="primary", elem_id="mm_stage_btn",
+                        )
+                    mm_status = gr.Markdown("", elem_id="mm_status")
+                    with gr.Row():
+                        mm_civitai_key = gr.Textbox(
+                            label="Civitai API key (only needed for civitai.com links)",
+                            type="password", elem_id="mm_civitai_key", scale=3,
+                        )
+                        mm_save_key_btn = gr.Button("Save key", size="sm", elem_id="mm_save_key_btn")
+
             # ============================ RIGHT: results ============================
             with gr.Column(scale=7, elem_id="desktop_output"):
 
@@ -5776,6 +6229,27 @@ def web():
             fn=change_password,
             inputs=[pw_current, pw_secret, pw_new, pw_confirm],
             outputs=[pw_status, pw_current, pw_secret, pw_new, pw_confirm],
+            queue=False,
+        )
+
+        # Model Manager: its own queue (concurrency_limit=1) so a long download
+        # never blocks the Generate/Inpaint queues.
+        mm_stage_btn.click(
+            fn=stage_model,
+            inputs=[mm_url, mm_name, mm_secret],
+            outputs=[mm_status, mm_table, mm_secret],
+            concurrency_limit=1,
+        )
+        mm_refresh_btn.click(
+            fn=refresh_models_table,
+            inputs=None,
+            outputs=[mm_table],
+            queue=False,
+        )
+        mm_save_key_btn.click(
+            fn=save_civitai_key,
+            inputs=[mm_civitai_key, mm_secret],
+            outputs=[mm_status, mm_civitai_key, mm_secret],
             queue=False,
         )
 
