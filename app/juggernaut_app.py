@@ -39,6 +39,54 @@ MODEL_REGISTRY = {
     "CyberRealistic XL v10": "/models/checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors",
 }
 
+# Optional extra checkpoints registered at runtime (no code deploy needed).
+# JSON on the aperture-config Volume:
+#   {"version": 1, "models": [{"name": "...", "path": "/models/...", "status": "active"}]}
+# Only entries with status "active" are offered; built-ins above always stay.
+MODEL_REGISTRY_PATH = "/config/models.json"
+
+
+def load_model_registry(reload_volume=False):
+    """Built-in checkpoints plus 'active' entries from MODEL_REGISTRY_PATH.
+
+    Any problem with the file (missing, unreadable, malformed) falls back to
+    the built-ins only, so generation never breaks because of the registry."""
+    import json
+    import os
+
+    registry = dict(MODEL_REGISTRY)
+    if reload_volume:
+        try:
+            config_volume.reload()
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_MODELS volume reload skipped: {error!r}", flush=True)
+    if not os.path.isfile(MODEL_REGISTRY_PATH):
+        return registry
+    # Validate the whole file first; merge only if every entry is well-formed,
+    # so a malformed file can never contribute a partial set of models.
+    extra = {}
+    try:
+        with open(MODEL_REGISTRY_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict) or not isinstance(data.get("models"), list):
+            raise ValueError("registry root must be an object with a 'models' list")
+        for entry in data["models"]:
+            if not isinstance(entry, dict):
+                raise ValueError(f"model entry is not an object: {entry!r}")
+            name, path, status = entry.get("name"), entry.get("path"), entry.get("status")
+            if not isinstance(name, str) or not isinstance(path, str) or not isinstance(status, str):
+                raise ValueError(f"name/path/status must be strings: {entry!r}")
+            name, path = name.strip(), path.strip()
+            if not name or not path:
+                raise ValueError(f"empty name or path: {entry!r}")
+            if status == "active" and name not in registry:
+                extra[name] = path
+    except Exception as error:  # noqa: BLE001
+        print(f"APERTURE_MODELS registry unreadable, using built-ins: {error!r}", flush=True)
+        return registry
+    registry.update(extra)
+    return registry
+
 
 # ============================================================
 # BUILD: NMKD UPSCALER
@@ -572,7 +620,7 @@ web_image = (
     gpu="L4",
     cpu=4.0,
     memory=16384,
-    volumes={"/models": model_volume},
+    volumes={"/models": model_volume, "/config": config_volume},
     min_containers=0,
     max_containers=1,
     scaledown_window=GPU_SCALEDOWN_SECONDS,
@@ -1584,7 +1632,12 @@ class Model:
         )
 
         name = str(model_name or DEFAULT_MODEL_NAME).strip()
-        if name not in MODEL_REGISTRY:
+        # Built-ins need no Volume access. For registry models always re-read the
+        # Volume so this warm container sees additions, deactivations and path
+        # changes made after it was started (a mounted Volume view is otherwise
+        # frozen until reload()).
+        registry = load_model_registry(reload_volume=name not in MODEL_REGISTRY)
+        if name not in registry:
             raise ValueError(f"Unknown model: {name}")
 
         if not hasattr(self, "_model_cache"):
@@ -1592,12 +1645,29 @@ class Model:
             self._model_cache = {
                 DEFAULT_MODEL_NAME: (self.pipe, self.img2img, self.pipe.vae),
             }
+        # Checkpoint path each cached pipeline was loaded from (registry models
+        # only), so a path change in models.json evicts the stale pipeline.
+        if not hasattr(self, "_model_ckpt"):
+            self._model_ckpt = {}
+
+        ckpt = registry[name]
+        if (
+            name in self._model_cache
+            and name not in MODEL_REGISTRY
+            and self._model_ckpt.get(name) != ckpt
+        ):
+            pipe_s, img_s, _vae_s = self._model_cache.pop(name)
+            del pipe_s, img_s, _vae_s
+            gc.collect()
+            torch.cuda.empty_cache()
+            print(f"JUGGERNAUT_MODEL evicted={name} reason=path_changed", flush=True)
+            if name == self.current_model_name:
+                self.current_model_name = None
 
         if name == self.current_model_name and name in self._model_cache:
             return
 
         if name not in self._model_cache:
-            ckpt = MODEL_REGISTRY[name]
             if not os.path.isfile(ckpt):
                 raise FileNotFoundError(
                     f"Checkpoint not found on volume: {ckpt}"
@@ -1638,6 +1708,7 @@ class Model:
             img2img.enable_vae_tiling()
 
             self._model_cache[name] = (pipe, img2img, pipe.vae)
+            self._model_ckpt[name] = ckpt
             print(
                 f"JUGGERNAUT_MODEL loaded={name} "
                 f"seconds={time.monotonic() - started:.1f}",
@@ -5008,7 +5079,7 @@ def web():
         # prevents it from collapsing on wide desktop viewports.
         with gr.Row(elem_id="header_controls", equal_height=False):
             model_choice = gr.Dropdown(
-                choices=list(MODEL_REGISTRY.keys()),
+                choices=list(load_model_registry().keys()),
                 value=DEFAULT_MODEL_NAME,
                 label="Model",
                 interactive=True,
@@ -5685,6 +5756,19 @@ def web():
             inputs=[gpu_choice, wake_gpu],
             outputs=[wake_gpu],
             js="(g, w) => [g, (function () { try { return localStorage.getItem('aps_wake') !== 'off'; } catch (e) { return true; } })()]",
+            queue=False,
+        )
+
+        def refresh_model_choices(current_value):
+            """Page-open hook: pick up models registered since this container started."""
+            choices = list(load_model_registry(reload_volume=True).keys())
+            value = current_value if current_value in choices else DEFAULT_MODEL_NAME
+            return gr.update(choices=choices, value=value)
+
+        demo.load(
+            fn=refresh_model_choices,
+            inputs=[model_choice],
+            outputs=[model_choice],
             queue=False,
         )
 
