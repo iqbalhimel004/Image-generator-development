@@ -4684,7 +4684,7 @@ def web():
     #acc_account { margin-top: 12px !important; }
     .st-sub { font-size: 12.5px; color: #8b93a7; margin-top: 2px; }
     #studio_header { display: flex !important; flex-wrap: nowrap !important; }
-    #studio_header > .form { display: flex !important; flex-direction: row !important; flex: 0 1 auto !important; min-width: 0 !important;
+    #studio_header > .form { display: flex !important; flex-direction: row !important; flex: 0 0 auto !important; min-width: 0 !important;
                              gap: 8px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
     #hdr_model, #hdr_gpu { flex: 0 0 auto !important; width: auto !important; }
     #hdr_model .block, #hdr_gpu .block { padding: 0 !important; background: transparent !important; border: 0 !important; }
