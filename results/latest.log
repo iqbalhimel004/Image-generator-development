@@ -1,4 +1,4 @@
-### run 35621590295 · Mon Sep 21 15:50:07 UTC 2026 · # JOB 59: [B] build test -> backup -> deploy v32 (Gemini: thinkingBudget 0 + 12 s timeout, engine line shows direct/remote + seconds, key presence log) -> stop -> PRE-WARM web GPU pool. A untouched.
+### run 35623628818 · Mon Sep 21 16:08:20 UTC 2026 · # JOB 59: [B] build test -> backup -> deploy v32 (Gemini: thinkingBudget 0 + 12 s timeout, engine line shows direct/remote + seconds, key presence log) -> stop -> PRE-WARM web GPU pool. A untouched.
 syntax OK
 components=110 dependencies=17 title='Aperture Studio'
 elem_ids: acc_account, acc_advanced, acc_detailer, acc_settings, chip_realism, chip_translate, desktop_controls, desktop_output, desktop_workspace, download_original_btn, face_prompt_box, gallery_actions, generate_button, generated_gallery, generation_info_box, hand_prompt_box, hdr_gpu, hdr_model, header_controls, inpaint_button, inpaint_editor, inpaint_help, inpaint_negative_box, inpaint_progress, inpaint_prompt_box, lightbox_open_btn, main_tabs, mode_radio, negative_box, original_file_link, progress_display, prompt_box, prompt_chips, pw_change_btn, pw_confirm, pw_current, pw_help, pw_new, pw_secret, pw_status, studio_brand, studio_header, wake_gpu
@@ -7,18 +7,18 @@ new /
 wiring: all baseline handlers unchanged ✓; added: [["change_password", 4, 5], ["js-only", 1, 0], ["prewarm_gpu", 2, 1]]
 UI_BUILD_TEST PASS
 downloaded 1 files from juggernaut-models:/juggernaut_app.py
-  FILE            97  golden/stable-2026-09-21_15-50-28/RESTORE_POINT.txt
-  FILE        195341  golden/stable-2026-09-21_15-50-28/juggernaut_app.py
-✓ App deployed in 2.265s! 🎉
+  FILE            97  golden/stable-2026-09-21_16-08-41/RESTORE_POINT.txt
+  FILE        195366  golden/stable-2026-09-21_16-08-41/juggernaut_app.py
+✓ App deployed in 2.476s! 🎉
 
 View Deployment: 
 https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
 ✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
-stopping ta-01M329N6F8NHXCRKBJA59WHX8R
-stopping ta-01M329PANNV6JHJDW0M4A0MMXR
+stopping ta-01M32AK8F6T5KBBSCNF1W6BDSR
+stopping ta-01M32AKM77SFKCMYR677M91V4R
 == PRE-WARM web GPU pool (snapshot creation) ==
-INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 69.9}]
-prewarm wall=70s
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 129.2}]
+prewarm wall=130s
 == direct Gemini check via web (login + tiny translation is exercised on first generation; here: ping only) ==
 web http 401
 done
