@@ -4976,6 +4976,7 @@ def web():
     with gr.Blocks(
         title="Aperture Studio",
         theme=STUDIO_THEME,
+        fill_width=True,
         css=GALLERY_CSS + STUDIO_CSS,
         head=LIGHTBOX_HEAD + STUDIO_HEAD,
         delete_cache=(
