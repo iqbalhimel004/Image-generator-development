@@ -11,8 +11,8 @@ app = modal.App(APP_NAME)
 # Idle windows: how long a warm container is kept after the last request.
 # Longer = fewer cold starts (GPU cold start ≈ 30–60 s with snapshot restore),
 # at the price of idle billing (L4 ≈ $0.13 per 10 idle minutes).
-GPU_SCALEDOWN_SECONDS = 600
-WEB_SCALEDOWN_SECONDS = 600
+GPU_SCALEDOWN_SECONDS = 300
+WEB_SCALEDOWN_SECONDS = 300
 model_volume = modal.Volume.from_name("juggernaut-models")
 
 # Small config Volume (account-local) holding the hashed portal password.
@@ -798,7 +798,7 @@ def download_checkpoint(url, name):
 
     started = time.monotonic()
     part_path = final_path = None
-    final_committed = False
+    final_present = False  # True once the file sits at final_path (committed or not)
 
     def fail(message):
         print(f"APERTURE_MODELS download FAILED name={name!r}: {message}", flush=True)
@@ -885,8 +885,8 @@ def download_checkpoint(url, name):
             raise ValueError(f"File appeared on the Volume during download: {final_path}")
         os.replace(part_path, final_path)
         part_path = None
+        final_present = True  # set BEFORE commit: a failed commit must still clean up
         model_volume.commit()
-        final_committed = True
 
         entry = {
             "name": name,
@@ -915,7 +915,7 @@ def download_checkpoint(url, name):
                 os.remove(part_path)
             except OSError:
                 pass
-        if final_committed and final_path:
+        if final_present and final_path:
             try:
                 os.remove(final_path)
                 model_volume.commit()
