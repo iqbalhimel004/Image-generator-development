@@ -11,8 +11,8 @@ app = modal.App(APP_NAME)
 # Idle windows: how long a warm container is kept after the last request.
 # Longer = fewer cold starts (GPU cold start ≈ 30–60 s with snapshot restore),
 # at the price of idle billing (L4 ≈ $0.13 per 10 idle minutes).
-GPU_SCALEDOWN_SECONDS = 600
-WEB_SCALEDOWN_SECONDS = 600
+GPU_SCALEDOWN_SECONDS = 300
+WEB_SCALEDOWN_SECONDS = 300
 model_volume = modal.Volume.from_name("juggernaut-models")
 
 # Small config Volume (account-local) holding the hashed portal password.
