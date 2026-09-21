@@ -39,6 +39,41 @@ MODEL_REGISTRY = {
     "CyberRealistic XL v10": "/models/checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors",
 }
 
+# Optional extra checkpoints registered at runtime (no code deploy needed).
+# JSON on the aperture-config Volume:
+#   {"version": 1, "models": [{"name": "...", "path": "/models/...", "status": "active"}]}
+# Only entries with status "active" are offered; built-ins above always stay.
+MODEL_REGISTRY_PATH = "/config/models.json"
+
+
+def load_model_registry(reload_volume=False):
+    """Built-in checkpoints plus 'active' entries from MODEL_REGISTRY_PATH.
+
+    Any problem with the file (missing, unreadable, malformed) falls back to
+    the built-ins only, so generation never breaks because of the registry."""
+    import json
+    import os
+
+    registry = dict(MODEL_REGISTRY)
+    if reload_volume:
+        try:
+            config_volume.reload()
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_MODELS volume reload skipped: {error!r}", flush=True)
+    if not os.path.isfile(MODEL_REGISTRY_PATH):
+        return registry
+    try:
+        with open(MODEL_REGISTRY_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        for entry in data.get("models", []):
+            name = str(entry.get("name") or "").strip()
+            path = str(entry.get("path") or "").strip()
+            if name and path and entry.get("status") == "active" and name not in registry:
+                registry[name] = path
+    except Exception as error:  # noqa: BLE001
+        print(f"APERTURE_MODELS registry unreadable, using built-ins: {error!r}", flush=True)
+    return registry
+
 
 # ============================================================
 # BUILD: NMKD UPSCALER
@@ -572,7 +607,7 @@ web_image = (
     gpu="L4",
     cpu=4.0,
     memory=16384,
-    volumes={"/models": model_volume},
+    volumes={"/models": model_volume, "/config": config_volume},
     min_containers=0,
     max_containers=1,
     scaledown_window=GPU_SCALEDOWN_SECONDS,
@@ -1584,7 +1619,11 @@ class Model:
         )
 
         name = str(model_name or DEFAULT_MODEL_NAME).strip()
-        if name not in MODEL_REGISTRY:
+        registry = load_model_registry()
+        if name not in registry:
+            # A model registered after this container started: re-read the Volume.
+            registry = load_model_registry(reload_volume=True)
+        if name not in registry:
             raise ValueError(f"Unknown model: {name}")
 
         if not hasattr(self, "_model_cache"):
@@ -1597,7 +1636,7 @@ class Model:
             return
 
         if name not in self._model_cache:
-            ckpt = MODEL_REGISTRY[name]
+            ckpt = registry[name]
             if not os.path.isfile(ckpt):
                 raise FileNotFoundError(
                     f"Checkpoint not found on volume: {ckpt}"
@@ -5008,7 +5047,7 @@ def web():
         # prevents it from collapsing on wide desktop viewports.
         with gr.Row(elem_id="header_controls", equal_height=False):
             model_choice = gr.Dropdown(
-                choices=list(MODEL_REGISTRY.keys()),
+                choices=list(load_model_registry().keys()),
                 value=DEFAULT_MODEL_NAME,
                 label="Model",
                 interactive=True,
@@ -5685,6 +5724,19 @@ def web():
             inputs=[gpu_choice, wake_gpu],
             outputs=[wake_gpu],
             js="(g, w) => [g, (function () { try { return localStorage.getItem('aps_wake') !== 'off'; } catch (e) { return true; } })()]",
+            queue=False,
+        )
+
+        def refresh_model_choices(current_value):
+            """Page-open hook: pick up models registered since this container started."""
+            choices = list(load_model_registry(reload_volume=True).keys())
+            value = current_value if current_value in choices else DEFAULT_MODEL_NAME
+            return gr.update(choices=choices, value=value)
+
+        demo.load(
+            fn=refresh_model_choices,
+            inputs=[model_choice],
+            outputs=[model_choice],
             queue=False,
         )
 
