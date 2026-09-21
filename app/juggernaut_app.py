@@ -62,16 +62,29 @@ def load_model_registry(reload_volume=False):
             print(f"APERTURE_MODELS volume reload skipped: {error!r}", flush=True)
     if not os.path.isfile(MODEL_REGISTRY_PATH):
         return registry
+    # Validate the whole file first; merge only if every entry is well-formed,
+    # so a malformed file can never contribute a partial set of models.
+    extra = {}
     try:
         with open(MODEL_REGISTRY_PATH, "r", encoding="utf-8") as fh:
             data = json.load(fh)
+        if not isinstance(data, dict) or not isinstance(data.get("models", []), list):
+            raise ValueError("registry root must be an object with a 'models' list")
         for entry in data.get("models", []):
-            name = str(entry.get("name") or "").strip()
-            path = str(entry.get("path") or "").strip()
-            if name and path and entry.get("status") == "active" and name not in registry:
-                registry[name] = path
+            if not isinstance(entry, dict):
+                raise ValueError(f"model entry is not an object: {entry!r}")
+            name, path, status = entry.get("name"), entry.get("path"), entry.get("status")
+            if not isinstance(name, str) or not isinstance(path, str) or not isinstance(status, str):
+                raise ValueError(f"name/path/status must be strings: {entry!r}")
+            name, path = name.strip(), path.strip()
+            if not name or not path:
+                raise ValueError(f"empty name or path: {entry!r}")
+            if status == "active" and name not in registry:
+                extra[name] = path
     except Exception as error:  # noqa: BLE001
         print(f"APERTURE_MODELS registry unreadable, using built-ins: {error!r}", flush=True)
+        return registry
+    registry.update(extra)
     return registry
 
 
@@ -1619,10 +1632,11 @@ class Model:
         )
 
         name = str(model_name or DEFAULT_MODEL_NAME).strip()
-        registry = load_model_registry()
-        if name not in registry:
-            # A model registered after this container started: re-read the Volume.
-            registry = load_model_registry(reload_volume=True)
+        # Built-ins need no Volume access. For registry models always re-read the
+        # Volume so this warm container sees additions, deactivations and path
+        # changes made after it was started (a mounted Volume view is otherwise
+        # frozen until reload()).
+        registry = load_model_registry(reload_volume=name not in MODEL_REGISTRY)
         if name not in registry:
             raise ValueError(f"Unknown model: {name}")
 
