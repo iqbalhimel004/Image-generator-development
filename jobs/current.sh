@@ -1,4 +1,4 @@
-# JOB 59: [B] build test -> backup -> deploy v32 (Gemini: thinkingBudget 0 + 12 s timeout, engine line shows direct/remote + seconds, key presence log) -> stop -> PRE-WARM web GPU pool. A untouched.
+# JOB 60: [B] build test -> backup -> deploy (GPU/web idle 600 s -> 300 s) -> stop old containers -> PRE-WARM web GPU pool (scaledown 300 to match the app). Plaintext-password ping removed. A untouched.
 set -u
 export MODAL_PROFILE=account-b
 python3 -m pip install --quiet "gradio==5.49.1" fastapi pillow 2>&1 | tail -1
@@ -17,6 +17,5 @@ for cid in $(modal container list --json 2>/dev/null | python3 -c "import json,s
   echo "stopping $cid"; modal container stop --yes "$cid" 2>&1 | tail -1
 done
 sleep 5
-echo "== PRE-WARM web GPU pool (snapshot creation) =="; S=$(date +%s); BENCH_WITH_OPTIONS=1 BENCH_SCALEDOWN=600 python3 tools/bench.py prewarm tools/cases_cold.json /tmp/pw 2>&1 | tail -1; echo "prewarm wall=$(( $(date +%s) - S ))s"
-echo "== direct Gemini check via web (login + tiny translation is exercised on first generation; here: ping only) =="; curl -s -o /dev/null -w "web http %{http_code}\n" -u iqbal:Test123 --max-time 120 https://iqbal-himel018--juggernaut-ragnarok-web-web.modal.run/auth/ping
+echo "== PRE-WARM web GPU pool (snapshot creation; scaledown must equal GPU_SCALEDOWN_SECONDS in the app) =="; S=$(date +%s); BENCH_WITH_OPTIONS=1 BENCH_SCALEDOWN=300 python3 tools/bench.py prewarm tools/cases_cold.json /tmp/pw 2>&1 | tail -1; echo "prewarm wall=$(( $(date +%s) - S ))s"
 echo done
