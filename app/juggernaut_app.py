@@ -24,6 +24,12 @@ AUTH_CONFIG_PATH = "/config/auth.json"
 # (the secret itself is not in the code).
 ADMIN_SECRET_HASH = "pbkdf2_sha256$200000$Wueo4CI1SdLRYUlx16QfVw==$vHM6942jfDavev+tcEIZCVzRGZ2FABkV1rzUfDuCvj8="
 
+# Public hostnames that front this app through a reverse proxy (Cloudflare
+# Worker). Modal's ingress replaces X-Forwarded-Host with the .modal.run host,
+# so the proxy sends the public host in X-Aperture-Host and the auth middleware
+# restores it (allow-listed only) for Gradio, which builds file URLs from it.
+PUBLIC_PROXY_HOSTS = ("image.iqbalsir.tech",)
+
 # SDXL-family checkpoints available in the UI "Model" dropdown.
 # All paths live on the juggernaut-models Volume (mounted at /models).
 DEFAULT_MODEL_NAME = "Juggernaut XL Ragnarok"
@@ -5778,6 +5784,20 @@ def web():
             )
             response.delete_cookie(SESSION_COOKIE, path="/")
             return response
+
+        # Behind an allow-listed reverse proxy, restore the public host so Gradio
+        # builds file/download URLs on that domain instead of the .modal.run host
+        # (which the browser cannot load cross-origin without credentials).
+        public_host = request.headers.get("x-aperture-host", "").strip().lower()
+        if public_host in PUBLIC_PROXY_HOSTS:
+            request.scope["headers"] = [
+                (name, value)
+                for name, value in request.scope["headers"]
+                if name not in (b"x-forwarded-host", b"x-forwarded-proto")
+            ] + [
+                (b"x-forwarded-host", public_host.encode("ascii")),
+                (b"x-forwarded-proto", b"https"),
+            ]
 
         response = await call_next(request)
 
