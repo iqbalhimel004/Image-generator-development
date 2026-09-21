@@ -68,9 +68,9 @@ def load_model_registry(reload_volume=False):
     try:
         with open(MODEL_REGISTRY_PATH, "r", encoding="utf-8") as fh:
             data = json.load(fh)
-        if not isinstance(data, dict) or not isinstance(data.get("models", []), list):
+        if not isinstance(data, dict) or not isinstance(data.get("models"), list):
             raise ValueError("registry root must be an object with a 'models' list")
-        for entry in data.get("models", []):
+        for entry in data["models"]:
             if not isinstance(entry, dict):
                 raise ValueError(f"model entry is not an object: {entry!r}")
             name, path, status = entry.get("name"), entry.get("path"), entry.get("status")
@@ -1645,12 +1645,29 @@ class Model:
             self._model_cache = {
                 DEFAULT_MODEL_NAME: (self.pipe, self.img2img, self.pipe.vae),
             }
+        # Checkpoint path each cached pipeline was loaded from (registry models
+        # only), so a path change in models.json evicts the stale pipeline.
+        if not hasattr(self, "_model_ckpt"):
+            self._model_ckpt = {}
+
+        ckpt = registry[name]
+        if (
+            name in self._model_cache
+            and name not in MODEL_REGISTRY
+            and self._model_ckpt.get(name) != ckpt
+        ):
+            pipe_s, img_s, _vae_s = self._model_cache.pop(name)
+            del pipe_s, img_s, _vae_s
+            gc.collect()
+            torch.cuda.empty_cache()
+            print(f"JUGGERNAUT_MODEL evicted={name} reason=path_changed", flush=True)
+            if name == self.current_model_name:
+                self.current_model_name = None
 
         if name == self.current_model_name and name in self._model_cache:
             return
 
         if name not in self._model_cache:
-            ckpt = registry[name]
             if not os.path.isfile(ckpt):
                 raise FileNotFoundError(
                     f"Checkpoint not found on volume: {ckpt}"
@@ -1691,6 +1708,7 @@ class Model:
             img2img.enable_vae_tiling()
 
             self._model_cache[name] = (pipe, img2img, pipe.vae)
+            self._model_ckpt[name] = ckpt
             print(
                 f"JUGGERNAUT_MODEL loaded={name} "
                 f"seconds={time.monotonic() - started:.1f}",
