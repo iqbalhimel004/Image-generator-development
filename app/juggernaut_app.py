@@ -4674,7 +4674,7 @@ def web():
 
     /* header */
     #studio_header { align-items: center !important; gap: 12px !important; margin-bottom: 6px !important; }
-    #studio_brand { flex: 1 0 auto !important; min-width: max-content !important; }
+    #studio_brand { flex: 1 1 100% !important; min-width: 0 !important; }
     #studio_brand .block, #studio_brand .prose { background: transparent !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; }
     .st-brand { display: flex; align-items: center; gap: 12px; }
     .st-logo { width: 36px; height: 36px; border-radius: 10px; flex: 0 0 36px;
@@ -4683,12 +4683,13 @@ def web():
     .st-name { font-size: 20px; font-weight: 700; color: #e7eaf0; letter-spacing: .2px; line-height: 1.2; white-space: nowrap; }
     #acc_account { margin-top: 12px !important; }
     .st-sub { font-size: 12.5px; color: #8b93a7; margin-top: 2px; }
-    #studio_header { display: flex !important; flex-wrap: nowrap !important; }
-    #studio_header > .form { display: flex !important; flex-direction: row !important; flex: 0 0 auto !important; min-width: 0 !important;
-                             gap: 8px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
-    #hdr_model, #hdr_gpu { flex: 0 0 auto !important; width: auto !important; }
+    #header_controls { margin-bottom: 6px !important; min-width: 0 !important; }
+    #header_controls > .form { display: flex !important; flex-direction: row !important; flex: 1 1 100% !important;
+                               width: 100% !important; max-width: 720px !important; min-width: 0 !important;
+                               gap: 8px !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+    #hdr_model, #hdr_gpu { flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; }
     #hdr_model .block, #hdr_gpu .block { padding: 0 !important; background: transparent !important; border: 0 !important; }
-    #hdr_model .wrap-inner, #hdr_gpu .wrap-inner { border-radius: 999px !important; }
+    #hdr_model .wrap-inner, #hdr_gpu .wrap-inner { border-radius: 999px !important; width: 100% !important; }
     #hdr_model label > span, #hdr_gpu label > span { font-size: 11px !important; text-transform: uppercase; letter-spacing: .3px; }
 
     /* compact blocks */
@@ -4718,12 +4719,9 @@ def web():
         #generated_gallery .grid-wrap { min-height: 500px !important; }
     }
     @media (max-width: 899px) {
-        #studio_header { flex-wrap: wrap !important; display: flex !important; }
-        #studio_brand { flex: 1 1 100% !important; }
         .st-sub { display: none; }
-        #studio_header > .form { flex: 1 1 100% !important; flex-direction: column !important; gap: 6px !important; }
-        #hdr_model, #hdr_gpu { flex: 1 1 100% !important; width: 100% !important; min-width: 0 !important; }
-        #hdr_model .wrap-inner, #hdr_gpu .wrap-inner { width: 100% !important; }
+        #header_controls > .form { max-width: none !important; }
+        #hdr_model, #hdr_gpu { flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; }
         #hdr_model input, #hdr_gpu input { width: 100% !important; min-width: 0 !important; padding-right: 34px !important; text-overflow: ellipsis !important; }
         #hdr_model .icon-wrap, #hdr_gpu .icon-wrap { right: 10px !important; }
         /* chips side by side; every level gets min-width:0 so the row can never
@@ -4736,11 +4734,7 @@ def web():
     }
     @media (max-width: 1180px) {
         .st-sub { display: none; }
-        /* brand on its own row, the two dropdowns side by side below it */
-        #studio_header { flex-wrap: wrap !important; }
-        #studio_brand { flex: 1 1 100% !important; }
-        #studio_header > .form { flex: 1 1 100% !important; flex-direction: row !important; }
-        #hdr_model, #hdr_gpu { flex: 1 1 0 !important; min-width: 0 !important; }
+        #header_controls > .form { max-width: none !important; }
     }
     """
 
@@ -5001,14 +4995,19 @@ def web():
                 '</div>',
                 elem_id="studio_brand",
             )
+
+        # Keep selectors in their own row.  Gradio groups adjacent form controls
+        # in an internal .form wrapper; separating that wrapper from the brand
+        # prevents it from collapsing on wide desktop viewports.
+        with gr.Row(elem_id="header_controls", equal_height=False):
             model_choice = gr.Dropdown(
                 choices=list(MODEL_REGISTRY.keys()),
                 value=DEFAULT_MODEL_NAME,
                 label="Model",
                 interactive=True,
                 elem_id="hdr_model",
-                scale=0,
-                min_width=250,
+                scale=1,
+                min_width=0,
             )
             gpu_choice = gr.Dropdown(
                 choices=list(GPU_OPTIONS.keys()),
@@ -5016,8 +5015,8 @@ def web():
                 label="GPU",
                 interactive=True,
                 elem_id="hdr_gpu",
-                scale=0,
-                min_width=200,
+                scale=1,
+                min_width=0,
             )
 
         with gr.Row(elem_id="desktop_workspace"):
