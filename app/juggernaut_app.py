@@ -4669,7 +4669,7 @@ def web():
     STUDIO_CSS = """
     /* ---------- Aperture Studio theme ---------- */
     body, .gradio-container { background: #0b0d12 !important; }
-    .gradio-container { max-width: 1280px !important; margin: 0 auto !important; }
+    .gradio-container { width: 100% !important; max-width: 1280px !important; margin: 0 auto !important; box-sizing: border-box !important; }
     footer, .built-with, a[href*="gradio.app"] { display: none !important; }
 
     /* header */
