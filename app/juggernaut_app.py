@@ -677,10 +677,12 @@ def write_model_registry_file(data):
     import time
 
     os.makedirs(os.path.dirname(MODEL_REGISTRY_PATH), exist_ok=True)
+    backup = None
     if os.path.isfile(MODEL_REGISTRY_PATH):
         now = time.time()
         stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + f"-{int((now % 1) * 1_000_000):06d}"
-        shutil.copyfile(MODEL_REGISTRY_PATH, f"{MODEL_REGISTRY_PATH}.bak-{stamp}")
+        backup = f"{MODEL_REGISTRY_PATH}.bak-{stamp}"
+        shutil.copyfile(MODEL_REGISTRY_PATH, backup)
         backups = sorted(glob.glob(f"{MODEL_REGISTRY_PATH}.bak-*"))
         for old in backups[:-MODEL_REGISTRY_BACKUPS]:
             os.remove(old)
@@ -688,7 +690,21 @@ def write_model_registry_file(data):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
     os.replace(tmp, MODEL_REGISTRY_PATH)
-    config_volume.commit()
+    try:
+        config_volume.commit()
+    except Exception:
+        # Keep this container's view identical to the durable one: undo the
+        # local replace so a failed commit can never expose an uncommitted state
+        # (e.g. an "active" entry the caller then reports as not saved).
+        try:
+            if backup is not None:
+                shutil.copyfile(backup, tmp)
+                os.replace(tmp, MODEL_REGISTRY_PATH)
+            else:
+                os.remove(MODEL_REGISTRY_PATH)
+        except Exception as undo_error:  # noqa: BLE001
+            print(f"APERTURE_MODELS registry local undo failed: {undo_error!r}", flush=True)
+        raise
 
 
 def _validate_download_url(url):
@@ -1262,8 +1278,8 @@ class Model:
         started = time.monotonic()
         pipe = None
         try:
-            ckpt_path = str(ckpt_path or "")
-            if not ckpt_path.startswith("/models/"):
+            ckpt_path = os.path.realpath(str(ckpt_path or ""))
+            if os.path.commonpath([ckpt_path, "/models"]) != "/models" or ckpt_path == "/models":
                 raise ValueError("checkpoint path must be on the models Volume")
             try:
                 model_volume.reload()  # staged after this container started
@@ -1274,12 +1290,18 @@ class Model:
 
             # Free the serving pipeline's VRAM first on 24 GB cards; it is reloaded
             # lazily by _ensure_model on the next generation (same as an LRU eviction).
+            # The cache tuple AND the serving attributes must both be dropped —
+            # otherwise self.pipe keeps the weights alive and nothing is freed.
             total_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
-            if total_gb < 40 and hasattr(self, "_model_cache"):
-                for cached in list(self._model_cache):
-                    pipe_e, img_e, _vae_e = self._model_cache.pop(cached)
-                    del pipe_e, img_e, _vae_e
-                    print(f"JUGGERNAUT_MODEL evicted={cached} reason=test_load", flush=True)
+            if total_gb < 40:
+                if hasattr(self, "_model_cache"):
+                    for cached in list(self._model_cache):
+                        pipe_e, img_e, _vae_e = self._model_cache.pop(cached)
+                        del pipe_e, img_e, _vae_e
+                        print(f"JUGGERNAUT_MODEL evicted={cached} reason=test_load", flush=True)
+                else:
+                    self._model_cache = {}
+                self.pipe = self.img2img = self.vae_original = None
                 self.current_model_name = None
                 gc.collect()
                 torch.cuda.empty_cache()
@@ -2059,19 +2081,25 @@ class Model:
         if not hasattr(self, "_model_ckpt"):
             self._model_ckpt = {}
 
+        def _evict(evict_name, reason):
+            """Drop a cached pipeline AND the serving references to it, so its
+            VRAM is really released before another checkpoint is loaded."""
+            pipe_e, img_e, _vae_e = self._model_cache.pop(evict_name)
+            if evict_name == self.current_model_name:
+                self.pipe = self.img2img = self.vae_original = None
+                self.current_model_name = None
+            del pipe_e, img_e, _vae_e
+            gc.collect()
+            torch.cuda.empty_cache()
+            print(f"JUGGERNAUT_MODEL evicted={evict_name} reason={reason}", flush=True)
+
         ckpt = registry[name]
         if (
             name in self._model_cache
             and name not in MODEL_REGISTRY
             and self._model_ckpt.get(name) != ckpt
         ):
-            pipe_s, img_s, _vae_s = self._model_cache.pop(name)
-            del pipe_s, img_s, _vae_s
-            gc.collect()
-            torch.cuda.empty_cache()
-            print(f"JUGGERNAUT_MODEL evicted={name} reason=path_changed", flush=True)
-            if name == self.current_model_name:
-                self.current_model_name = None
+            _evict(name, "path_changed")
 
         if name == self.current_model_name and name in self._model_cache:
             return
@@ -2085,12 +2113,7 @@ class Model:
             total_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
             max_resident = 2 if total_gb >= 40 else 1
             while len(self._model_cache) >= max_resident:
-                evict = next(iter(self._model_cache))
-                pipe_e, img_e, _vae_e = self._model_cache.pop(evict)
-                del pipe_e, img_e, _vae_e
-                gc.collect()
-                torch.cuda.empty_cache()
-                print(f"JUGGERNAUT_MODEL evicted={evict}", flush=True)
+                _evict(next(iter(self._model_cache)), "lru")
 
             started = time.monotonic()
             pipe = StableDiffusionXLPipeline.from_single_file(
