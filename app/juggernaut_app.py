@@ -1295,8 +1295,15 @@ class Model:
         started = time.monotonic()
         pipe = None
         try:
+            # Resolve BOTH sides: on Modal the mount point itself (/models) is a
+            # symlink into /__modal/volumes/<id>, so comparing a resolved path
+            # against the literal "/models" rejects every valid checkpoint.
             ckpt_path = os.path.realpath(str(ckpt_path or ""))
-            if os.path.commonpath([ckpt_path, "/models"]) != "/models" or ckpt_path == "/models":
+            models_real = os.path.realpath("/models")
+            if (
+                os.path.commonpath([ckpt_path, models_real]) != models_real
+                or ckpt_path == models_real
+            ):
                 raise ValueError("checkpoint path must be on the models Volume")
             try:
                 model_volume.reload()  # staged after this container started
