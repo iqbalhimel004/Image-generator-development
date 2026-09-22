@@ -3206,6 +3206,12 @@ class Model:
             daemon=True,
         )
 
+        # Guard FIRST, then start: from this instant until the worker has ended,
+        # _ensure_model refuses any other request on this container (it checks
+        # is_alive() and clears the guard itself once the thread is gone). Safety
+        # therefore never depends on code running AFTER the join below — which
+        # Modal's overall input timeout, or a cancellation, could interrupt.
+        self._worker_busy = thread
         thread.start()
 
 
@@ -3232,15 +3238,13 @@ class Model:
             #     event, so only the unload remains → join returns in < 1 s.
             #   * cancellation mid-generation: the worker keeps generating (a
             #     daemon thread cannot be interrupted; this predates LoRA support)
-            #     and we wait for it — the bound equals the class timeout (1200 s),
-            #     so the join can never outlast the input itself.
-            # If the worker is somehow STILL alive after that, we must NOT evict or
-            # reload the pipeline underneath a running thread; instead remember the
-            # thread so _ensure_model refuses the next request until it has ended.
-            thread.join(timeout=1200)
-            if thread.is_alive():
-                self._worker_busy = thread
-                print("JUGGERNAUT_LORA worker still alive after join bound -> next request will be refused until it ends", flush=True)
+            #     and we wait for it. If Modal's input timeout cuts this join short,
+            #     _worker_busy (set before start) still points at the live thread,
+            #     so the next request is refused until it really ends — no code
+            #     after this line is required for that.
+            thread.join()
+            if not thread.is_alive() and getattr(self, "_worker_busy", None) is thread:
+                self._worker_busy = None
 
 
 
