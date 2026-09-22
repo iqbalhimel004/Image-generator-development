@@ -79,13 +79,48 @@ def load_model_registry(reload_volume=False):
             name, path = name.strip(), path.strip()
             if not name or not path:
                 raise ValueError(f"empty name or path: {entry!r}")
-            if status == "active" and name not in registry:
+            # LoRA entries share this file but are never offered as checkpoints.
+            if status == "active" and name not in registry and entry.get("kind", "checkpoint") != "lora":
                 extra[name] = path
     except Exception as error:  # noqa: BLE001
         print(f"APERTURE_MODELS registry unreadable, using built-ins: {error!r}", flush=True)
         return registry
     registry.update(extra)
     return registry
+
+
+def load_lora_registry(reload_volume=False):
+    """{display name: path} for registry entries with kind == "lora" and status
+    "active". Reads the same file as load_model_registry but is lenient: entries
+    that are not well-formed LoRA records are skipped rather than failing the
+    whole file (the GPU side re-validates the path against LORA_DIR anyway).
+    An unreadable/malformed file → no LoRAs; generation itself is unaffected."""
+    import json
+    import os
+
+    if reload_volume:
+        try:
+            config_volume.reload()
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_MODELS volume reload skipped: {error!r}", flush=True)
+    loras = {}
+    if not os.path.isfile(MODEL_REGISTRY_PATH):
+        return loras
+    try:
+        with open(MODEL_REGISTRY_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict) or not isinstance(data.get("models"), list):
+            raise ValueError("registry root must be an object with a 'models' list")
+        for entry in data["models"]:
+            if not isinstance(entry, dict) or entry.get("kind") != "lora":
+                continue
+            name, path, status = entry.get("name"), entry.get("path"), entry.get("status")
+            if isinstance(name, str) and isinstance(path, str) and status == "active" and name.strip() and path.strip():
+                loras[name.strip()] = path.strip()
+    except Exception as error:  # noqa: BLE001
+        print(f"APERTURE_MODELS lora registry unreadable, offering none: {error!r}", flush=True)
+        return {}
+    return loras
 
 
 def registry_default_model(reload_volume=False):
@@ -136,6 +171,7 @@ gpu_image = (
         "tokenizers==0.22.0",
         "huggingface-hub==0.36.0",
         "accelerate==1.10.1",
+        "peft==0.17.1",  # required by diffusers' load_lora_weights (PEFT backend)
         "safetensors",
         "ultralytics==8.4.146",
         "spandrel==0.4.2",
@@ -829,6 +865,30 @@ def _check_sdxl_signature(keys):
         raise ValueError("tensor names do not match an SDXL checkpoint")
 
 
+# LoRA files (small, additive adapters loaded per request on top of the active
+# checkpoint). Stored beside checkpoints on the models Volume, registered in the
+# same models.json with kind="lora"; they never affect the base model.
+LORA_DIR = "/models/loras"
+LORA_MIN_BYTES = 1_000_000        # 1 MB
+LORA_MAX_BYTES = 2_000_000_000    # 2 GB
+
+
+def _check_lora_signature(keys):
+    """Raise ValueError unless the tensor names look like a LoRA that diffusers
+    can load: kohya/sd-scripts format (lora_unet_*, lora_te*_*) or the diffusers
+    format (*.lora_A.* / *.lora_B.* / *.lora_down.* / *.lora_up.*). A full
+    checkpoint is rejected explicitly. (Prefixes taken from diffusers 0.35.1
+    loaders/lora_conversion_utils.py and load_lora_weights' 'lora' key check.)"""
+    if any(k.startswith("model.diffusion_model.") or k.startswith("conditioner.embedders.") for k in keys):
+        raise ValueError("this is a full checkpoint, not a LoRA — add it as a Checkpoint instead")
+    kohya = any(k.startswith(("lora_unet_", "lora_te_", "lora_te1_", "lora_te2_")) for k in keys)
+    diffusers_fmt = any((".lora_A." in k or ".lora_B." in k or ".lora_down." in k or ".lora_up." in k) for k in keys)
+    if not (kohya or diffusers_fmt):
+        raise ValueError("tensor names do not match a LoRA (expected lora_unet_/lora_te*_ or .lora_A/.lora_B keys)")
+    if not all("lora" in k or k.endswith(".alpha") or k == "__metadata__" for k in keys):
+        raise ValueError("file mixes LoRA and non-LoRA tensors; diffusers would reject it")
+
+
 @app.function(
     image=web_image,
     cpu=1.0,
@@ -836,10 +896,14 @@ def _check_sdxl_signature(keys):
     timeout=3600,
     volumes={"/models": model_volume, "/config": config_volume},
 )
-def download_checkpoint(url, name):
-    """Download → verify → stage one SDXL checkpoint. Always returns a result
-    dict ({"ok": bool, "message": str[, "entry": dict]}); never raises.
-    Never overwrites an existing checkpoint; on any failure nothing is left behind."""
+def download_checkpoint(url, name, kind="checkpoint"):
+    """Download → verify → register one file. kind="checkpoint": SDXL checkpoint
+    to the staging dir, status "staged" (activation needs a GPU test-load).
+    kind="lora": LoRA to LORA_DIR, status "active" immediately — LoRAs are
+    per-request adapters and cannot break the base model; a bad one fails only
+    the generation that selects it, with a clear error.
+    Always returns a result dict ({"ok": bool, "message": str[, "entry": dict]});
+    never raises. Never overwrites an existing file; on any failure nothing is left behind."""
     import hashlib
     import os
     import time
@@ -855,6 +919,10 @@ def download_checkpoint(url, name):
         return {"ok": False, "message": message}
 
     try:
+        kind = "lora" if str(kind).strip().lower() == "lora" else "checkpoint"
+        target_dir = LORA_DIR if kind == "lora" else MODEL_STAGING_DIR
+        min_bytes = LORA_MIN_BYTES if kind == "lora" else MODEL_MIN_BYTES
+        max_bytes = LORA_MAX_BYTES if kind == "lora" else MODEL_MAX_BYTES
         name = " ".join(str(name or "").split())
         slug = _model_slug(name)
         if not name or not slug:
@@ -870,8 +938,8 @@ def download_checkpoint(url, name):
         taken = {m.get("name") for m in registry["models"] if isinstance(m, dict)}
         if name in MODEL_REGISTRY or name in taken:
             return fail(f"A model named '{name}' already exists.")
-        os.makedirs(MODEL_STAGING_DIR, exist_ok=True)
-        final_path = os.path.join(MODEL_STAGING_DIR, f"{slug}.safetensors")
+        os.makedirs(target_dir, exist_ok=True)
+        final_path = os.path.join(target_dir, f"{slug}.safetensors")
         part_path = final_path + ".part"
         if os.path.exists(final_path):
             return fail(f"File already exists on the Volume: {final_path}")
@@ -906,7 +974,7 @@ def download_checkpoint(url, name):
             declared_raw = resp.headers.get("Content-Length")
             if declared_raw and declared_raw.isdigit():
                 declared = int(declared_raw)
-                if declared > MODEL_MAX_BYTES:
+                if declared > max_bytes:
                     raise ValueError(f"file too large ({declared / 1e9:.1f} GB)")
             ctype = (resp.headers.get("Content-Type") or "").lower()
             if "text/html" in ctype:
@@ -921,16 +989,21 @@ def download_checkpoint(url, name):
                 out.write(chunk)
                 digest.update(chunk)
                 size += len(chunk)
-                if size > MODEL_MAX_BYTES:
-                    raise ValueError("file exceeds the 15 GB limit")
+                if size > max_bytes:
+                    raise ValueError(f"file exceeds the {max_bytes / 1e9:g} GB limit")
         if declared is not None and size != declared:
             raise ValueError(
                 f"download incomplete: got {size} of {declared} bytes"
             )
-        if size < MODEL_MIN_BYTES:
-            raise ValueError(f"file too small for an SDXL checkpoint ({size / 1e6:.0f} MB)")
+        if size < min_bytes:
+            raise ValueError(
+                f"file too small for a {'LoRA' if kind == 'lora' else 'SDXL checkpoint'} ({size / 1e6:.0f} MB)"
+            )
         keys = _inspect_safetensors_header(part_path)  # also checks completeness
-        _check_sdxl_signature(keys)
+        if kind == "lora":
+            _check_lora_signature(keys)
+        else:
+            _check_sdxl_signature(keys)
         if os.path.exists(final_path):  # re-check right before the rename
             raise ValueError(f"File appeared on the Volume during download: {final_path}")
         os.replace(part_path, final_path)
@@ -941,7 +1014,8 @@ def download_checkpoint(url, name):
         entry = {
             "name": name,
             "path": final_path,
-            "status": "staged",
+            "kind": kind,
+            "status": "active" if kind == "lora" else "staged",
             "source_url": url.split("?", 1)[0],
             "sha256": digest.hexdigest(),
             "size": size,
@@ -951,10 +1025,12 @@ def download_checkpoint(url, name):
         registry["models"].append(entry)
         write_model_registry_file(registry)
         print(
-            f"APERTURE_MODELS staged name={name!r} size={size} "
-            f"seconds={time.monotonic() - started:.0f}",
+            f"APERTURE_MODELS {'lora active' if kind == 'lora' else 'staged'} name={name!r} "
+            f"size={size} seconds={time.monotonic() - started:.0f}",
             flush=True,
         )
+        if kind == "lora":
+            return {"ok": True, "message": f"LoRA '{name}' ({size / 1e6:.0f} MB) verified and active.", "entry": entry}
         return {"ok": True, "message": f"Staged '{name}' ({size / 1e9:.2f} GB).", "entry": entry}
 
     except Exception as error:  # noqa: BLE001
@@ -1295,6 +1371,9 @@ class Model:
         started = time.monotonic()
         pipe = None
         try:
+            # This method evicts the serving cache below; never do that while a
+            # previous generation's worker thread may still be running.
+            self._refuse_if_worker_busy()
             # Resolve BOTH sides: on Modal the mount point itself (/models) is a
             # symlink into /__modal/volumes/<id>, so comparing a resolved path
             # against the literal "/models" rejects every valid checkpoint.
@@ -2071,6 +2150,25 @@ class Model:
     # MODEL SELECTION (on-demand load, small VRAM cache)
     # ========================================================
 
+    def _refuse_if_worker_busy(self):
+        """Every method that evicts, reloads or replaces the serving pipeline
+        (self.pipe / self.img2img / _model_cache) must call this first.
+
+        A previous request's generation worker thread can outlive its input
+        (client cancellation or Modal's input timeout interrupt the join in
+        generate_one_progress; the daemon thread itself cannot be stopped).
+        `_worker_busy` is set before that thread starts and cleared only after a
+        completed join — or here, once the thread is observed to have ended.
+        While it is alive, refuse rather than touch shared state underneath it."""
+        busy = getattr(self, "_worker_busy", None)
+        if busy is not None:
+            if busy.is_alive():
+                raise RuntimeError(
+                    "The previous generation is still finishing on this GPU container; "
+                    "please retry in a moment."
+                )
+            self._worker_busy = None
+
     def _ensure_model(self, model_name):
         """Make `model_name` the active pipeline; load it from the Volume
         on first use. Keeps 1 pipeline resident on 24 GB GPUs, 2 on >= 40 GB."""
@@ -2118,6 +2216,16 @@ class Model:
             print(f"JUGGERNAUT_MODEL evicted={evict_name} reason={reason}", flush=True)
 
         ckpt = registry[name]
+        self._refuse_if_worker_busy()
+        # A previous request could not unload its LoRA cleanly: drop the tainted
+        # pipeline so this request loads the checkpoint fresh from disk.
+        if getattr(self, "_pipeline_dirty", False):
+            self._pipeline_dirty = False
+            if self.current_model_name in self._model_cache:
+                _evict(self.current_model_name, "lora_unload_failed")
+            else:
+                self.pipe = self.img2img = self.vae_original = None
+                self.current_model_name = None
         if (
             name in self._model_cache
             and name not in MODEL_REGISTRY
@@ -2706,6 +2814,8 @@ class Model:
         refine_steps=12,
         use_fixed_vae=False,
         model_name=DEFAULT_MODEL_NAME,
+        lora_path="",
+        lora_strength=0.8,
     ):
 
         self._ensure_model(model_name)
@@ -2717,6 +2827,31 @@ class Model:
         import queue
         import threading
         import torch
+
+        # Optional LoRA for this request only. Validated here; loaded INSIDE the
+        # worker thread (first thing in its try) and unloaded in that thread's
+        # finally, so load + unload share one lifecycle and a failure anywhere in
+        # the multi-component load (UNet → text_encoder → text_encoder_2) is
+        # still cleaned up. self.img2img shares those modules (pipe.components).
+        lora_path = str(lora_path or "").strip()
+        _lora_target = None  # (resolved path, strength) or None
+        if lora_path:
+            import os as _lora_os
+            lora_real = _lora_os.path.realpath(lora_path)
+            lora_root = _lora_os.path.realpath(LORA_DIR)
+            if _lora_os.path.commonpath([lora_real, lora_root]) != lora_root:
+                raise ValueError(f"LoRA path is not under {LORA_DIR}: {lora_path}")
+            if not _lora_os.path.isfile(lora_real):
+                # A LoRA committed by the downloader after this container started
+                # is invisible until the models Volume is reloaded.
+                try:
+                    model_volume.reload()
+                except Exception as error:  # noqa: BLE001
+                    print(f"JUGGERNAUT_LORA volume reload skipped: {error!r}", flush=True)
+            if not _lora_os.path.isfile(lora_real):
+                raise ValueError(f"LoRA not found on the models Volume: {lora_path}")
+            _lora_target = (lora_real, min(max(float(lora_strength), 0.0), 2.0))
+        lora_state = {"loaded": False}
 
         from PIL import Image
 
@@ -2743,6 +2878,14 @@ class Model:
         def run_generation():
 
             try:
+                if _lora_target is not None:
+                    # Mark loaded BEFORE calling into diffusers: load_lora_weights
+                    # injects UNet, then text_encoder, then text_encoder_2, and a
+                    # failure after the first step must still be unloaded.
+                    lora_state["loaded"] = True
+                    self.pipe.load_lora_weights(_lora_target[0], adapter_name="ui")
+                    self.pipe.set_adapters(["ui"], _lora_target[1])
+                    print(f"JUGGERNAUT_LORA loaded={_lora_target[0]} strength={_lora_target[1]:.2f}", flush=True)
 
                 events.put(
                     (
@@ -3050,26 +3193,70 @@ class Model:
                     )
                 )
 
+            finally:
+                # Always strip this request's LoRA from the shared UNet/text
+                # encoders (self.img2img shares them), whether the run succeeded,
+                # failed, or failed half-way through load_lora_weights, so the next
+                # request starts from the clean checkpoint. If even the unload
+                # fails, the pipeline is marked dirty and _ensure_model reloads the
+                # checkpoint from disk before the next generation (peft's
+                # "adapter name already in use" can then never bite).
+                if lora_state["loaded"]:
+                    try:
+                        self.pipe.unload_lora_weights()
+                        print("JUGGERNAUT_LORA unloaded", flush=True)
+                    except Exception as unload_error:  # noqa: BLE001
+                        self._pipeline_dirty = True
+                        print(f"JUGGERNAUT_LORA unload FAILED -> pipeline marked dirty, will reload: {unload_error!r}", flush=True)
+                    finally:
+                        gc.collect()
+                        torch.cuda.empty_cache()
+
 
         thread = threading.Thread(
             target=run_generation,
             daemon=True,
         )
 
+        # Guard FIRST, then start: from this instant until the worker has ended,
+        # _ensure_model refuses any other request on this container (it checks
+        # is_alive() and clears the guard itself once the thread is gone). Safety
+        # therefore never depends on code running AFTER the join below — which
+        # Modal's overall input timeout, or a cancellation, could interrupt.
+        self._worker_busy = thread
         thread.start()
 
 
-        while True:
+        try:
+            while True:
 
-            event = events.get()
+                event = events.get()
 
-            yield event
+                yield event
 
-            if event[0] in (
-                "done",
-                "error",
-            ):
-                break
+                if event[0] in (
+                    "done",
+                    "error",
+                ):
+                    break
+        finally:
+            # Do not let this input finish (normally OR via cancellation — Modal's
+            # InputCancellation is a BaseException, hence `finally`) until the
+            # worker's own `finally` has run: it unloads this request's LoRA or
+            # marks the pipeline dirty. Otherwise the next input on this container
+            # could observe the previous request's adapter on the shared
+            # UNet/text encoders.
+            #   * normal / error path: the worker has already emitted its terminal
+            #     event, so only the unload remains → join returns in < 1 s.
+            #   * cancellation mid-generation: the worker keeps generating (a
+            #     daemon thread cannot be interrupted; this predates LoRA support)
+            #     and we wait for it. If Modal's input timeout cuts this join short,
+            #     _worker_busy (set before start) still points at the live thread,
+            #     so the next request is refused until it really ends — no code
+            #     after this line is required for that.
+            thread.join()
+            if not thread.is_alive() and getattr(self, "_worker_busy", None) is thread:
+                self._worker_busy = None
 
 
 
@@ -3257,6 +3444,34 @@ def web():
 
 
     _originals_by_session = {}
+
+    # Per-session LoRA choice. The Generate click is a baseline-locked handler
+    # (its input count is checked by tools/ui_build_test.py), so the LoRA
+    # controls store their values here via their own change handlers and
+    # generate_stream reads them back through request.session_hash.
+    _lora_by_session = {}
+
+    def _session_key(request):
+        import re as _lk_re
+        raw = (getattr(request, "session_hash", None) if request is not None else None) or "no-session"
+        return _lk_re.sub(r"[^A-Za-z0-9_.-]+", "_", raw)[:96]
+
+    def set_session_lora(lora_name, lora_strength, request: gr.Request):
+        key = _session_key(request)
+        name = (lora_name or "").strip()
+        if name and name != "None":
+            _lora_by_session[key] = (name, 0.8 if lora_strength is None else float(lora_strength))
+        else:
+            _lora_by_session.pop(key, None)
+        if len(_lora_by_session) > 500:  # bounded: drop oldest
+            for old in list(_lora_by_session)[:-500]:
+                _lora_by_session.pop(old, None)
+        return None
+
+    def refresh_lora_choices():
+        """Page-open hook: list active LoRAs (registry may change without redeploy)."""
+        names = ["None"] + sorted(load_lora_registry(reload_volume=True).keys())
+        return gr.update(choices=names, value="None")
 
 
     # ----------------------------------------------------
@@ -3710,6 +3925,16 @@ def web():
 
         selected_worker = SelectedModel()
 
+        # Optional LoRA chosen in Settings for this session (see _lora_by_session).
+        _lora_sel_name, _lora_sel_path, _lora_sel_strength = "", "", 0.8
+        _lora_sel = _lora_by_session.get(_session_key(request))
+        if _lora_sel:
+            _lora_sel_name, _lora_sel_strength = _lora_sel[0], float(_lora_sel[1])
+            _lora_sel_path = load_lora_registry().get(_lora_sel_name, "")
+            if not _lora_sel_path:
+                print(f"APERTURE_LORA selected but no longer active: {_lora_sel_name!r}; generating without it", flush=True)
+                _lora_sel_name = ""
+
         gallery_items = []
         download_paths = []
         seeds = []
@@ -4045,6 +4270,8 @@ def web():
                     int(refine_steps),
                     bool(use_fixed_vae),
                     str(model_choice or DEFAULT_MODEL_NAME),
+                    lora_path=_lora_sel_path,
+                    lora_strength=_lora_sel_strength,
                 )
             ):
 
@@ -4407,7 +4634,8 @@ def web():
                         )
                         + ("Realism preset | " if realism_preset else "")
                         + ("VAE fp16-fix | " if use_fixed_vae else "")
-                        + 
+                        + (f"LoRA: {_lora_sel_name} @ {_lora_sel_strength:.2f} | " if _lora_sel_path else "")
+                        +
                         f"Final: {out_width}x{out_height}"
                     )
 
@@ -5493,9 +5721,15 @@ def web():
             if not isinstance(entry, dict):
                 continue
             size = entry.get("size")
-            size_txt = f"{size / 1e9:.2f} GB" if isinstance(size, (int, float)) else "—"
+            if isinstance(size, (int, float)):
+                size_txt = f"{size / 1e9:.2f} GB" if size >= 1e9 else f"{size / 1e6:.0f} MB"
+            else:
+                size_txt = "—"
+            status_txt = entry.get("status", "?")
+            if entry.get("kind") == "lora":
+                status_txt = f"LoRA · {status_txt}"
             rows.append(
-                f"| {entry.get('name', '?')} | {entry.get('status', '?')} | {size_txt} | "
+                f"| {entry.get('name', '?')} | {status_txt} | {size_txt} | "
                 f"{str(entry.get('added_utc', '—'))[:10]} |"
             )
         return "\n".join(rows)
@@ -5511,7 +5745,7 @@ def web():
         names = registry_model_names()
         return gr.update(choices=names, value=(names[0] if names else None))
 
-    def stage_model(url, name, admin_secret):
+    def stage_model(url, name, kind, admin_secret):
         """Streams status while the CPU downloader function runs; the admin
         secret field is always cleared. Outputs: status, table, admin dropdown, secret."""
         error = _admin_ok(admin_secret)
@@ -5520,13 +5754,14 @@ def web():
             return
         url = (url or "").strip()
         name = " ".join((name or "").split())
+        kind = "lora" if str(kind or "").strip().lower() == "lora" else "checkpoint"
         if not url or not name:
-            yield "❌ Both the checkpoint URL and a display name are required.", gr.update(), gr.update(), ""
+            yield "❌ Both the file URL and a display name are required.", gr.update(), gr.update(), ""
             return
         started = _time.monotonic()
-        yield f"⏳ Starting download of **{name}** …", gr.update(), gr.update(), ""
+        yield f"⏳ Starting download of **{name}** ({kind}) …", gr.update(), gr.update(), ""
         try:
-            call = download_checkpoint.spawn(url, name)
+            call = download_checkpoint.spawn(url, name, kind)
             while True:
                 try:
                     result = call.get(timeout=10)
@@ -5548,7 +5783,9 @@ def web():
             print(f"APERTURE_MODELS stage_model FAILED: {error!r}", flush=True)
             yield f"❌ Download job failed: {error}", models_table_markdown(), refresh_mm_select(), ""
             return
-        if result.get("ok"):
+        if result.get("ok") and kind == "lora":
+            yield f"✅ {result['message']} Select it under Settings → LoRA (reload the page to see it).", models_table_markdown(), refresh_mm_select(), ""
+        elif result.get("ok"):
             yield f"✅ {result['message']} It is *staged*; activation comes in the next step.", models_table_markdown(), refresh_mm_select(), ""
         else:
             yield f"❌ {result.get('message', 'unknown error')}", models_table_markdown(), refresh_mm_select(), ""
@@ -5656,6 +5893,21 @@ def web():
         entry = _find_entry(registry, name)
         if entry is None:
             yield f"❌ '{name}' is not in the registry.", gr.update(), gr.update(), ""
+            return
+        if entry.get("kind") == "lora":
+            # LoRAs need no GPU test-load: verification at download time is the
+            # gate. "Activate" simply un-hides a hidden LoRA.
+            if entry.get("status") == "active":
+                yield f"ℹ️ LoRA '{name}' is already active.", gr.update(), gr.update(), ""
+                return
+            entry["status"] = "active"
+            entry.pop("last_error", None)
+            try:
+                write_model_registry_file(registry)
+            except Exception as error:  # noqa: BLE001
+                yield _registry_write_failed(error, "Could not re-activate the LoRA")
+                return
+            yield _mm_outputs(f"✅ LoRA **{name}** is active again (reload the page to see it under Settings → LoRA).")
             return
         if entry.get("status") == "active":
             yield f"ℹ️ '{name}' is already active.", gr.update(), gr.update(), ""
@@ -5786,6 +6038,8 @@ def web():
             registry["default"] = None if name == DEFAULT_MODEL_NAME else name
         else:
             entry = _find_entry(registry, name)
+            if entry is not None and entry.get("kind") == "lora":
+                return _mm_outputs(f"❌ '{name}' is a LoRA; only a checkpoint can be the default model.")
             if entry is None or entry.get("status") != "active":
                 return _mm_outputs(f"❌ Only an *active* model can be the default ('{name}' is not).")
             registry["default"] = name
@@ -5811,7 +6065,8 @@ def web():
         removed_file = False
         # Containment is checked on the RESOLVED path (realpath follows symlinks
         # and collapses ".."), and the file itself must not be a symlink.
-        staging_real = _os.path.realpath(MODEL_STAGING_DIR)
+        # LoRA files live in LORA_DIR; checkpoints in the staging dir.
+        staging_real = _os.path.realpath(LORA_DIR if entry.get("kind") == "lora" else MODEL_STAGING_DIR)
         path_real = _os.path.realpath(path) if path else ""
         inside_staging = (
             bool(path_real)
@@ -6042,6 +6297,20 @@ def web():
                                 label="Sampler / Scheduler",
                                 interactive=True,
                             )
+                            with gr.Row():
+                                lora_choice = gr.Dropdown(
+                                    choices=["None"],
+                                    value="None",
+                                    label="LoRA (optional)",
+                                    info="Adapters added via Models · admin. Applied to this session's generations.",
+                                    interactive=True,
+                                    elem_id="lora_choice",
+                                    scale=3,
+                                )
+                                lora_strength = gr.Slider(
+                                    minimum=0.0, maximum=1.5, step=0.05, value=0.8,
+                                    label="LoRA strength", elem_id="lora_strength", scale=2,
+                                )
                             wake_gpu = gr.Checkbox(
                                 value=True,
                                 label="Wake GPU when the page opens",
@@ -6369,9 +6638,14 @@ def web():
                     )
                     mm_table = gr.Markdown(models_table_markdown(), elem_id="mm_table")
                     mm_refresh_btn = gr.Button("Refresh list", size="sm", elem_id="mm_refresh_btn")
+                    mm_kind = gr.Radio(
+                        choices=["Checkpoint", "LoRA"], value="Checkpoint", label="What are you adding?",
+                        info="Checkpoint = full SDXL model (staged → Test & activate). LoRA = small adapter, usable right after verification.",
+                        elem_id="mm_kind",
+                    )
                     with gr.Row():
                         mm_url = gr.Textbox(
-                            label="Checkpoint URL (.safetensors)", elem_id="mm_url", scale=3,
+                            label="File URL (.safetensors)", elem_id="mm_url", scale=3,
                         )
                         mm_name = gr.Textbox(
                             label="Display name", elem_id="mm_name", scale=2,
@@ -6666,6 +6940,15 @@ def web():
             js="(v) => { try { localStorage.setItem('aps_wake', v ? 'on' : 'off'); } catch (e) {} }",
         )
 
+        # LoRA controls → per-session store (Generate's input list stays unchanged).
+        lora_choice.change(
+            fn=set_session_lora, inputs=[lora_choice, lora_strength], outputs=None, queue=False,
+        )
+        lora_strength.release(
+            fn=set_session_lora, inputs=[lora_choice, lora_strength], outputs=None, queue=False,
+        )
+        demo.load(fn=refresh_lora_choices, inputs=None, outputs=[lora_choice], queue=False)
+
         demo.load(
             fn=prewarm_gpu,
             inputs=[gpu_choice, wake_gpu],
@@ -6704,7 +6987,7 @@ def web():
         _MM_QUEUE = {"concurrency_limit": 1, "concurrency_id": "model_manager"}
         mm_stage_btn.click(
             fn=stage_model,
-            inputs=[mm_url, mm_name, mm_secret],
+            inputs=[mm_url, mm_name, mm_kind, mm_secret],
             outputs=[mm_status, mm_table, mm_select, mm_secret],
             **_MM_QUEUE,
         )
