@@ -1,0 +1,72 @@
+[
+ {
+  "name": "w1_jug_fast",
+  "seed": 1508406389,
+  "prompt": "candid photo of a very heavyset plus-size South Indian woman in her late 20s, plump full-figured body, wide soft torso, full round shoulders, thick soft upper arms, large bust under a modest neckline, round chubby face with full cheeks and a soft double chin, warm medium-brown skin with natural sheen and visible pores, dark hair tied back in a low bun, small black bindi, kajal-lined dark eyes, wide genuine smile showing teeth, small gold jhumka earrings, thin gold pendant necklace, red glass bangles, wearing an emerald green silk kurta with a gold embroidered high round neckline, seated with hands folded on her lap, leaning slightly forward, upper body shot, eye-level camera, 50mm lens, soft indoor event lighting, shallow depth of field, cream wall background, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching",
+  "negative": "thin, slim, skinny, athletic, toned, cleavage, low neckline, cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, deformed hands, extra fingers, blurry, lowres, watermark, text",
+  "cfg": {"mode": "Fast", "width": 768, "height": 1024, "steps": 20, "cfg": 3.5, "upscale": 1.0, "detail_steps": 8, "face_detailer": true, "hand_detailer": false, "hires_refine": false, "model_name": "Juggernaut XL Ragnarok"}
+ },
+ {
+  "name": "w1_jug_ultra",
+  "seed": 1508406389,
+  "prompt": "candid photo of a very heavyset plus-size South Indian woman in her late 20s, plump full-figured body, wide soft torso, full round shoulders, thick soft upper arms, large bust under a modest neckline, round chubby face with full cheeks and a soft double chin, warm medium-brown skin with natural sheen and visible pores, dark hair tied back in a low bun, small black bindi, kajal-lined dark eyes, wide genuine smile showing teeth, small gold jhumka earrings, thin gold pendant necklace, red glass bangles, wearing an emerald green silk kurta with a gold embroidered high round neckline, seated with hands folded on her lap, leaning slightly forward, upper body shot, eye-level camera, 50mm lens, soft indoor event lighting, shallow depth of field, cream wall background, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching",
+  "negative": "thin, slim, skinny, athletic, toned, cleavage, low neckline, cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, deformed hands, extra fingers, blurry, lowres, watermark, text",
+  "cfg": {"mode": "Ultra Realistic", "width": 832, "height": 1216, "steps": 34, "cfg": 3.5, "upscale": 1.5, "detail_steps": 12, "face_detailer": true, "hand_detailer": false, "hires_refine": true, "refine_strength": 0.3, "refine_steps": 12, "model_name": "Juggernaut XL Ragnarok"}
+ },
+ {
+  "name": "w1_light_fast",
+  "seed": 1508406389,
+  "prompt": "candid photo of a very heavyset plus-size South Indian woman in her late 20s, plump full-figured body, wide soft torso, full round shoulders, thick soft upper arms, large bust under a modest neckline, round chubby face with full cheeks and a soft double chin, warm medium-brown skin with natural sheen and visible pores, dark hair tied back in a low bun, small black bindi, kajal-lined dark eyes, wide genuine smile showing teeth, small gold jhumka earrings, thin gold pendant necklace, red glass bangles, wearing an emerald green silk kurta with a gold embroidered high round neckline, seated with hands folded on her lap, leaning slightly forward, upper body shot, eye-level camera, 50mm lens, soft indoor event lighting, shallow depth of field, cream wall background, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching",
+  "negative": "thin, slim, skinny, athletic, toned, cleavage, low neckline, cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, deformed hands, extra fingers, blurry, lowres, watermark, text",
+  "cfg": {"mode": "Fast", "width": 768, "height": 1024, "steps": 8, "cfg": 2.0, "upscale": 1.0, "detail_steps": 8, "face_detailer": true, "hand_detailer": false, "hires_refine": false, "model_name": "RealVisXL V5.0 Lightning"}
+ },
+ {
+  "name": "w1_light_ultra",
+  "seed": 1508406389,
+  "prompt": "candid photo of a very heavyset plus-size South Indian woman in her late 20s, plump full-figured body, wide soft torso, full round shoulders, thick soft upper arms, large bust under a modest neckline, round chubby face with full cheeks and a soft double chin, warm medium-brown skin with natural sheen and visible pores, dark hair tied back in a low bun, small black bindi, kajal-lined dark eyes, wide genuine smile showing teeth, small gold jhumka earrings, thin gold pendant necklace, red glass bangles, wearing an emerald green silk kurta with a gold embroidered high round neckline, seated with hands folded on her lap, leaning slightly forward, upper body shot, eye-level camera, 50mm lens, soft indoor event lighting, shallow depth of field, cream wall background, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching",
+  "negative": "thin, slim, skinny, athletic, toned, cleavage, low neckline, cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, deformed hands, extra fingers, blurry, lowres, watermark, text",
+  "cfg": {"mode": "Ultra Realistic", "width": 832, "height": 1216, "steps": 8, "cfg": 2.0, "upscale": 1.5, "detail_steps": 8, "face_detailer": true, "hand_detailer": false, "hires_refine": true, "refine_strength": 0.3, "refine_steps": 6, "model_name": "RealVisXL V5.0 Lightning"}
+ },
+ {
+  "name": "w1_jug_lcm_fast",
+  "seed": 1508406389,
+  "prompt": "candid photo of a very heavyset plus-size South Indian woman in her late 20s, plump full-figured body, wide soft torso, full round shoulders, thick soft upper arms, large bust under a modest neckline, round chubby face with full cheeks and a soft double chin, warm medium-brown skin with natural sheen and visible pores, dark hair tied back in a low bun, small black bindi, kajal-lined dark eyes, wide genuine smile showing teeth, small gold jhumka earrings, thin gold pendant necklace, red glass bangles, wearing an emerald green silk kurta with a gold embroidered high round neckline, seated with hands folded on her lap, leaning slightly forward, upper body shot, eye-level camera, 50mm lens, soft indoor event lighting, shallow depth of field, cream wall background, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching",
+  "negative": "thin, slim, skinny, athletic, toned, cleavage, low neckline, cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, deformed hands, extra fingers, blurry, lowres, watermark, text",
+  "cfg": {"mode": "Fast", "width": 768, "height": 1024, "steps": 8, "cfg": 1.5, "upscale": 1.0, "detail_steps": 6, "face_detailer": true, "hand_detailer": false, "hires_refine": false, "model_name": "Juggernaut XL Ragnarok", "lora_path": "/models/loras/LCM_LoRA_SDXL.safetensors", "lora_strength": 0.8}
+ },
+ {
+  "name": "w2_jug_fast",
+  "seed": 20260922,
+  "prompt": "editorial portrait of a 30 year old Bangladeshi woman with dark brown skin, oval face, strong cheekbones, natural curly hair tied loosely, minimal makeup, small nose stud, calm direct gaze at camera, wearing a plain white cotton saree with a thin blue border, standing by a window with soft overcast daylight from the left, neutral grey wall, head and shoulders framing, 85mm lens, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching",
+  "negative": "cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, blurry, lowres, watermark, text",
+  "cfg": {"mode": "Fast", "width": 768, "height": 1024, "steps": 20, "cfg": 3.5, "upscale": 1.0, "detail_steps": 8, "face_detailer": true, "hand_detailer": false, "hires_refine": false, "model_name": "Juggernaut XL Ragnarok"}
+ },
+ {
+  "name": "w2_jug_ultra",
+  "seed": 20260922,
+  "prompt": "editorial portrait of a 30 year old Bangladeshi woman with dark brown skin, oval face, strong cheekbones, natural curly hair tied loosely, minimal makeup, small nose stud, calm direct gaze at camera, wearing a plain white cotton saree with a thin blue border, standing by a window with soft overcast daylight from the left, neutral grey wall, head and shoulders framing, 85mm lens, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching",
+  "negative": "cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, blurry, lowres, watermark, text",
+  "cfg": {"mode": "Ultra Realistic", "width": 832, "height": 1216, "steps": 34, "cfg": 3.5, "upscale": 1.5, "detail_steps": 12, "face_detailer": true, "hand_detailer": false, "hires_refine": true, "refine_strength": 0.3, "refine_steps": 12, "model_name": "Juggernaut XL Ragnarok"}
+ },
+ {
+  "name": "w2_light_fast",
+  "seed": 20260922,
+  "prompt": "editorial portrait of a 30 year old Bangladeshi woman with dark brown skin, oval face, strong cheekbones, natural curly hair tied loosely, minimal makeup, small nose stud, calm direct gaze at camera, wearing a plain white cotton saree with a thin blue border, standing by a window with soft overcast daylight from the left, neutral grey wall, head and shoulders framing, 85mm lens, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching",
+  "negative": "cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, blurry, lowres, watermark, text",
+  "cfg": {"mode": "Fast", "width": 768, "height": 1024, "steps": 8, "cfg": 2.0, "upscale": 1.0, "detail_steps": 8, "face_detailer": true, "hand_detailer": false, "hires_refine": false, "model_name": "RealVisXL V5.0 Lightning"}
+ },
+ {
+  "name": "w2_light_ultra",
+  "seed": 20260922,
+  "prompt": "editorial portrait of a 30 year old Bangladeshi woman with dark brown skin, oval face, strong cheekbones, natural curly hair tied loosely, minimal makeup, small nose stud, calm direct gaze at camera, wearing a plain white cotton saree with a thin blue border, standing by a window with soft overcast daylight from the left, neutral grey wall, head and shoulders framing, 85mm lens, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching",
+  "negative": "cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, blurry, lowres, watermark, text",
+  "cfg": {"mode": "Ultra Realistic", "width": 832, "height": 1216, "steps": 8, "cfg": 2.0, "upscale": 1.5, "detail_steps": 8, "face_detailer": true, "hand_detailer": false, "hires_refine": true, "refine_strength": 0.3, "refine_steps": 6, "model_name": "RealVisXL V5.0 Lightning"}
+ },
+ {
+  "name": "w2_jug_lcm_fast",
+  "seed": 20260922,
+  "prompt": "editorial portrait of a 30 year old Bangladeshi woman with dark brown skin, oval face, strong cheekbones, natural curly hair tied loosely, minimal makeup, small nose stud, calm direct gaze at camera, wearing a plain white cotton saree with a thin blue border, standing by a window with soft overcast daylight from the left, neutral grey wall, head and shoulders framing, 85mm lens, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching",
+  "negative": "cgi, 3d render, cartoon, illustration, painting, anime, plastic skin, waxy skin, airbrushed, oversmoothed, oversaturated, doll-like, blurry, lowres, watermark, text",
+  "cfg": {"mode": "Fast", "width": 768, "height": 1024, "steps": 8, "cfg": 1.5, "upscale": 1.0, "detail_steps": 6, "face_detailer": true, "hand_detailer": false, "hires_refine": false, "model_name": "Juggernaut XL Ragnarok", "lora_path": "/models/loras/LCM_LoRA_SDXL.safetensors", "lora_strength": 0.8}
+ }
+]
