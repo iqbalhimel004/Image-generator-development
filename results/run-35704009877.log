@@ -1,0 +1,91 @@
+### run 35704009877 · Tue Sep 22 08:17:49 UTC 2026 · # JOB 61: [B] BENCHMARK ONLY — no deploy, no container stop, no prewarm. Fixed-seed realism comparison: Juggernaut vs RealVisXL Lightning, Fast vs Ultra, ± LCM LoRA, on the same L4 with_options variant users hit. Results -> results/bench/08_realism (committed by the workflow). Job 60 (deploy) is restored in the next commit.
+bench syntax OK
+cases: 10 ['w1_jug_fast', 'w1_jug_ultra', 'w1_light_fast', 'w1_light_ultra', 'w1_jug_lcm_fast', 'w2_jug_fast', 'w2_jug_ultra', 'w2_light_fast', 'w2_light_ultra', 'w2_jug_lcm_fast']
+== REALISM BENCH (L4, scaledown 300 = app variant) ==
+    98% Hires refine 0.30
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=20260922 in 42.0s
+
+=== [realism] w2_light_fast seed=20260922 768x1024 steps=8 cfg=2.0 up=1.0 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=RealVisXL V5.0 Lightning lora=-@0.8
+     1% Preparing GPU
+     1% Prompt analyzed
+    11% Diffusion 1/8
+    21% Diffusion 2/8
+    31% Diffusion 3/8
+    41% Diffusion 4/8
+    50% Diffusion 5/8
+    60% Diffusion 6/8
+    70% Diffusion 7/8
+    80% Diffusion 8/8
+    82% Face Detailer
+    88% Face Detailer complete
+    99% Preparing PNG
+   100% Complete
+   done 768x1024 seed=20260922 in 9.0s
+
+=== [realism] w2_light_ultra seed=20260922 832x1216 steps=8 cfg=2.0 up=1.5 refine=True/0.3/6 sampler=DPM++ 2M SDE Karras model=RealVisXL V5.0 Lightning lora=-@0.8
+     1% Preparing GPU
+     1% Prompt analyzed
+    11% Diffusion 1/8
+    21% Diffusion 2/8
+    31% Diffusion 3/8
+    41% Diffusion 4/8
+    50% Diffusion 5/8
+    60% Diffusion 6/8
+    70% Diffusion 7/8
+    80% Diffusion 8/8
+    82% Face Detailer
+    88% Face Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.30
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=20260922 in 25.5s
+
+=== [realism] w2_jug_lcm_fast seed=20260922 768x1024 steps=8 cfg=1.5 up=1.0 refine=False/0.3/12 sampler=DPM++ 2M SDE Karras model=Juggernaut XL Ragnarok lora=/models/loras/LCM_LoRA_SDXL.safetensors@0.8
+     1% Preparing GPU
+     1% Prompt analyzed
+    11% Diffusion 1/8
+    21% Diffusion 2/8
+    31% Diffusion 3/8
+    41% Diffusion 4/8
+    50% Diffusion 5/8
+    60% Diffusion 6/8
+    70% Diffusion 7/8
+    80% Diffusion 8/8
+    82% Face Detailer
+    88% Face Detailer complete
+    99% Preparing PNG
+   100% Complete
+   done 768x1024 seed=20260922 in 13.2s
+
+INDEX: [{"name": "w1_jug_fast", "size": [768, 1024], "seconds": 12.1}, {"name": "w1_jug_ultra", "size": [1248, 1824], "seconds": 44.3}, {"name": "w1_light_fast", "size": [768, 1024], "seconds": 15.8}, {"name": "w1_light_ultra", "size": [1248, 1824], "seconds": 26.5}, {"name": "w1_jug_lcm_fast", "size": [768, 1024], "seconds": 17.6}, {"name": "w2_jug_fast", "size": [768, 1024], "seconds": 8.6}, {"name": "w2_jug_ultra", "size": [1248, 1824], "seconds": 42.0}, {"name": "w2_light_fast", "size": [768, 1024], "seconds": 9.0}, {"name": "w2_light_ultra", "size": [1248, 1824], "seconds": 25.5}, {"name": "w2_jug_lcm_fast", "size": [768, 1024], "seconds": 13.2}]
+bench wall=215s
+total 21932
+drwxr-xr-x  2 runner runner    4096 Sep 22 08:21 .
+drwxr-xr-x 10 runner runner    4096 Sep 22 08:17 ..
+-rw-r--r--  1 runner runner   14049 Sep 22 08:21 index.json
+-rw-r--r--  1 runner runner  124007 Sep 22 08:18 w1_jug_fast.jpg
+-rw-r--r--  1 runner runner 1178480 Sep 22 08:18 w1_jug_fast.png
+-rw-r--r--  1 runner runner  287297 Sep 22 08:19 w1_jug_lcm_fast.jpg
+-rw-r--r--  1 runner runner 1555287 Sep 22 08:19 w1_jug_lcm_fast.png
+-rw-r--r--  1 runner runner  128683 Sep 22 08:18 w1_jug_ultra.jpg
+-rw-r--r--  1 runner runner 3351276 Sep 22 08:18 w1_jug_ultra.png
+-rw-r--r--  1 runner runner  168267 Sep 22 08:19 w1_light_fast.jpg
+-rw-r--r--  1 runner runner 1299821 Sep 22 08:19 w1_light_fast.png
+-rw-r--r--  1 runner runner  145718 Sep 22 08:19 w1_light_ultra.jpg
+-rw-r--r--  1 runner runner 3201155 Sep 22 08:19 w1_light_ultra.png
+-rw-r--r--  1 runner runner  116550 Sep 22 08:19 w2_jug_fast.jpg
+-rw-r--r--  1 runner runner 1095009 Sep 22 08:19 w2_jug_fast.png
+-rw-r--r--  1 runner runner  264565 Sep 22 08:21 w2_jug_lcm_fast.jpg
+-rw-r--r--  1 runner runner 1542629 Sep 22 08:21 w2_jug_lcm_fast.png
+-rw-r--r--  1 runner runner  105810 Sep 22 08:20 w2_jug_ultra.jpg
+-rw-r--r--  1 runner runner 3134954 Sep 22 08:20 w2_jug_ultra.png
+-rw-r--r--  1 runner runner  158550 Sep 22 08:20 w2_light_fast.jpg
+-rw-r--r--  1 runner runner 1247346 Sep 22 08:20 w2_light_fast.png
+-rw-r--r--  1 runner runner  134048 Sep 22 08:21 w2_light_ultra.jpg
+-rw-r--r--  1 runner runner 3149942 Sep 22 08:21 w2_light_ultra.png
+done
+### exit=0
