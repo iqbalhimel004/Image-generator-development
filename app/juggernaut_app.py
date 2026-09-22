@@ -645,6 +645,13 @@ MODEL_MAX_BYTES = 15_000_000_000
 MODEL_REGISTRY_BACKUPS = 5
 
 
+class RegistryStateUncertain(Exception):
+    """Raised by write_model_registry_file when the Volume commit failed AND the
+    local undo also failed: this container's models.json may now differ from the
+    durable copy. Callers must tell the admin explicitly and must not claim any
+    particular state; the admin should run Rollback or re-check the list."""
+
+
 def _model_slug(name):
     import re
     slug = re.sub(r"[^A-Za-z0-9]+", "_", str(name or "")).strip("_")
@@ -692,7 +699,7 @@ def write_model_registry_file(data):
     os.replace(tmp, MODEL_REGISTRY_PATH)
     try:
         config_volume.commit()
-    except Exception:
+    except Exception as commit_error:
         # Keep this container's view identical to the durable one: undo the
         # local replace so a failed commit can never expose an uncommitted state
         # (e.g. an "active" entry the caller then reports as not saved).
@@ -704,6 +711,9 @@ def write_model_registry_file(data):
                 os.remove(MODEL_REGISTRY_PATH)
         except Exception as undo_error:  # noqa: BLE001
             print(f"APERTURE_MODELS registry local undo failed: {undo_error!r}", flush=True)
+            raise RegistryStateUncertain(
+                f"commit failed ({commit_error}) and the local undo also failed ({undo_error})"
+            ) from commit_error
         raise
 
 
@@ -5547,26 +5557,53 @@ def web():
 
     # ---- Model Manager step 2: test-load / activate / hide / default / delete / rollback ----
 
-    def registry_model_names():
+    def registry_model_names(reload=True):
         """Names of all registry (non-built-in) entries, any status, for the admin dropdown."""
-        try:
-            config_volume.reload()
-        except Exception:  # noqa: BLE001
-            pass
+        if reload:
+            try:
+                config_volume.reload()
+            except Exception:  # noqa: BLE001
+                pass
         return [
             m.get("name") for m in read_model_registry_file()["models"]
             if isinstance(m, dict) and isinstance(m.get("name"), str)
         ]
 
-    def _mm_outputs(status_text):
-        """Common outputs: status, table, dropdown choices, cleared admin secret."""
-        names = registry_model_names()
+    def _mm_outputs(status_text, reload=True):
+        """Common outputs: status, table, dropdown choices, cleared admin secret.
+        `reload=False` after a RegistryStateUncertain: a Volume reload could
+        implicitly commit the uncommitted local file, so we only read it."""
+        names = registry_model_names(reload=reload)
         return (
             status_text,
-            models_table_markdown(),
+            models_table_markdown() if reload else models_table_markdown_noreload(),
             gr.update(choices=names, value=(names[0] if names else None)),
             "",
         )
+
+    def models_table_markdown_noreload():
+        rows = ["| Model | Status | Size | Added |", "|---|---|---|---|"]
+        for built_in in MODEL_REGISTRY:
+            rows.append(f"| {built_in} | built-in | — | — |")
+        for entry in read_model_registry_file()["models"]:
+            if isinstance(entry, dict):
+                rows.append(f"| {entry.get('name', '?')} | {entry.get('status', '?')} | — | — |")
+        return "\n".join(rows)
+
+    def _registry_write_failed(error, context):
+        """Uniform outputs for a failed registry write. Distinguishes the ordinary
+        case (local file was restored; state == last committed) from the
+        uncertain case (commit AND undo failed) and never claims a state then."""
+        if isinstance(error, RegistryStateUncertain):
+            print(f"APERTURE_MODELS REGISTRY STATE UNCERTAIN ({context}): {error}", flush=True)
+            return _mm_outputs(
+                f"⚠️ **Registry state is UNCERTAIN** ({context}): the Volume commit failed and the "
+                f"local undo also failed — {error}. A model may now appear *active* without having "
+                "been confirmed. Please click **Rollback last change**, then **Refresh list**, "
+                "and check the table before letting anyone generate with a new model.",
+                reload=False,
+            )
+        return _mm_outputs(f"❌ {context}: {error}. Nothing was changed (registry restored).")
 
     def _find_entry(registry, name):
         for entry in registry["models"]:
@@ -5614,7 +5651,7 @@ def web():
         try:
             write_model_registry_file(registry)
         except Exception as error:  # noqa: BLE001
-            yield (f"❌ Could not update the registry: {error}",) + _mm_outputs("")[1:]
+            yield _registry_write_failed(error, "Could not mark the model as testing")
             return
 
         started = _time.monotonic()
@@ -5669,8 +5706,16 @@ def web():
             entry["last_error"] = str(result.get("message", ""))[:300]
         try:
             write_model_registry_file(registry)
+        except RegistryStateUncertain as error:
+            # Commit AND local undo failed: do NOT claim "testing" — the local file
+            # may hold the unconfirmed result. Tell the admin plainly.
+            yield _registry_write_failed(
+                error, f"Test finished ({'pass' if result.get('ok') else 'fail'}) but saving the result failed"
+            )
+            return
         except Exception as error:  # noqa: BLE001
-            # Registry still says "testing" → not selectable; admin can retry.
+            # Ordinary failure: write_model_registry_file restored the local file,
+            # so the registry really still says "testing" → not selectable; retry later.
             yield (f"❌ Test finished ({'pass' if result.get('ok') else 'fail'}) but the registry "
                    f"could not be saved: {error}. The model stays in *testing*; try again.",) + _mm_outputs("")[1:]
             return
@@ -5703,7 +5748,7 @@ def web():
         try:
             write_model_registry_file(registry)
         except Exception as error:  # noqa: BLE001
-            return _mm_outputs(f"❌ Could not update the registry: {error}")
+            return _registry_write_failed(error, "Could not update the registry")
         return _mm_outputs(f"✅ **{name}** hidden. It stays on the Volume and can be re-activated.")
 
     def set_default_model(name, admin_secret):
@@ -5722,7 +5767,7 @@ def web():
         try:
             write_model_registry_file(registry)
         except Exception as error:  # noqa: BLE001
-            return _mm_outputs(f"❌ Could not update the registry: {error}")
+            return _registry_write_failed(error, "Could not update the registry")
         return _mm_outputs(f"✅ Default model is now **{name}** (applies on next page load).")
 
     def delete_model(name, admin_secret):
@@ -5766,7 +5811,7 @@ def web():
         try:
             write_model_registry_file(registry)
         except Exception as error:  # noqa: BLE001
-            return _mm_outputs(f"❌ File handled but the registry could not be saved: {error}")
+            return _registry_write_failed(error, "Checkpoint file handled but the registry could not be saved")
         return _mm_outputs(
             f"✅ **{name}** removed from the registry"
             + (" and its file deleted from the Volume." if removed_file else ".")
@@ -5794,7 +5839,8 @@ def web():
             _os.remove(newest)  # consumed, so a second rollback goes one step further back
             config_volume.commit()
         except Exception as error:  # noqa: BLE001
-            return _mm_outputs(f"❌ Rollback failed: {error}")
+            return _mm_outputs(f"⚠️ Rollback failed: {error}. Registry state may be uncertain — "
+                               "click Refresh list and check the table.", reload=False)
         return _mm_outputs(f"✅ Registry restored from backup `{_os.path.basename(newest)}`.")
 
 
