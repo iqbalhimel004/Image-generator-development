@@ -91,8 +91,10 @@ def load_model_registry(reload_volume=False):
 
 def load_lora_registry(reload_volume=False):
     """{display name: path} for registry entries with kind == "lora" and status
-    "active". Same file and validation rules as load_model_registry; any file
-    problem → no LoRAs (generation itself is unaffected)."""
+    "active". Reads the same file as load_model_registry but is lenient: entries
+    that are not well-formed LoRA records are skipped rather than failing the
+    whole file (the GPU side re-validates the path against LORA_DIR anyway).
+    An unreadable/malformed file → no LoRAs; generation itself is unaffected."""
     import json
     import os
 
@@ -2192,6 +2194,15 @@ class Model:
             print(f"JUGGERNAUT_MODEL evicted={evict_name} reason={reason}", flush=True)
 
         ckpt = registry[name]
+        # A previous request could not unload its LoRA cleanly: drop the tainted
+        # pipeline so this request loads the checkpoint fresh from disk.
+        if getattr(self, "_pipeline_dirty", False):
+            self._pipeline_dirty = False
+            if self.current_model_name in self._model_cache:
+                _evict(self.current_model_name, "lora_unload_failed")
+            else:
+                self.pipe = self.img2img = self.vae_original = None
+                self.current_model_name = None
         if (
             name in self._model_cache
             and name not in MODEL_REGISTRY
@@ -2794,23 +2805,30 @@ class Model:
         import threading
         import torch
 
-        # Optional LoRA for this request only. Loaded into the UNet and both text
-        # encoders of self.pipe; self.img2img shares those modules (built from
-        # pipe.components), so detailer/hires-refine see the same adapter.
-        # Unloaded in the worker thread's `finally` below — never left behind.
+        # Optional LoRA for this request only. Validated here; loaded INSIDE the
+        # worker thread (first thing in its try) and unloaded in that thread's
+        # finally, so load + unload share one lifecycle and a failure anywhere in
+        # the multi-component load (UNet → text_encoder → text_encoder_2) is
+        # still cleaned up. self.img2img shares those modules (pipe.components).
         lora_path = str(lora_path or "").strip()
-        lora_loaded = False
+        _lora_target = None  # (resolved path, strength) or None
         if lora_path:
             import os as _lora_os
             lora_real = _lora_os.path.realpath(lora_path)
             lora_root = _lora_os.path.realpath(LORA_DIR)
-            if _lora_os.path.commonpath([lora_real, lora_root]) != lora_root or not _lora_os.path.isfile(lora_real):
+            if _lora_os.path.commonpath([lora_real, lora_root]) != lora_root:
+                raise ValueError(f"LoRA path is not under {LORA_DIR}: {lora_path}")
+            if not _lora_os.path.isfile(lora_real):
+                # A LoRA committed by the downloader after this container started
+                # is invisible until the models Volume is reloaded.
+                try:
+                    model_volume.reload()
+                except Exception as error:  # noqa: BLE001
+                    print(f"JUGGERNAUT_LORA volume reload skipped: {error!r}", flush=True)
+            if not _lora_os.path.isfile(lora_real):
                 raise ValueError(f"LoRA not found on the models Volume: {lora_path}")
-            strength = min(max(float(lora_strength), 0.0), 2.0)
-            self.pipe.load_lora_weights(lora_real, adapter_name="ui")
-            self.pipe.set_adapters(["ui"], strength)
-            lora_loaded = True
-            print(f"JUGGERNAUT_LORA loaded={lora_real} strength={strength:.2f}", flush=True)
+            _lora_target = (lora_real, min(max(float(lora_strength), 0.0), 2.0))
+        lora_state = {"loaded": False}
 
         from PIL import Image
 
@@ -2837,6 +2855,14 @@ class Model:
         def run_generation():
 
             try:
+                if _lora_target is not None:
+                    # Mark loaded BEFORE calling into diffusers: load_lora_weights
+                    # injects UNet, then text_encoder, then text_encoder_2, and a
+                    # failure after the first step must still be unloaded.
+                    lora_state["loaded"] = True
+                    self.pipe.load_lora_weights(_lora_target[0], adapter_name="ui")
+                    self.pipe.set_adapters(["ui"], _lora_target[1])
+                    print(f"JUGGERNAUT_LORA loaded={_lora_target[0]} strength={_lora_target[1]:.2f}", flush=True)
 
                 events.put(
                     (
@@ -3146,16 +3172,22 @@ class Model:
 
             finally:
                 # Always strip this request's LoRA from the shared UNet/text
-                # encoders (self.img2img shares them), whether the run succeeded
-                # or failed, so the next request starts from the clean checkpoint.
-                if lora_loaded:
+                # encoders (self.img2img shares them), whether the run succeeded,
+                # failed, or failed half-way through load_lora_weights, so the next
+                # request starts from the clean checkpoint. If even the unload
+                # fails, the pipeline is marked dirty and _ensure_model reloads the
+                # checkpoint from disk before the next generation (peft's
+                # "adapter name already in use" can then never bite).
+                if lora_state["loaded"]:
                     try:
                         self.pipe.unload_lora_weights()
-                        gc.collect()
-                        torch.cuda.empty_cache()
                         print("JUGGERNAUT_LORA unloaded", flush=True)
                     except Exception as unload_error:  # noqa: BLE001
-                        print(f"JUGGERNAUT_LORA unload FAILED: {unload_error!r}", flush=True)
+                        self._pipeline_dirty = True
+                        print(f"JUGGERNAUT_LORA unload FAILED -> pipeline marked dirty, will reload: {unload_error!r}", flush=True)
+                    finally:
+                        gc.collect()
+                        torch.cuda.empty_cache()
 
 
         thread = threading.Thread(
@@ -3380,7 +3412,7 @@ def web():
         key = _session_key(request)
         name = (lora_name or "").strip()
         if name and name != "None":
-            _lora_by_session[key] = (name, float(lora_strength or 0.8))
+            _lora_by_session[key] = (name, 0.8 if lora_strength is None else float(lora_strength))
         else:
             _lora_by_session.pop(key, None)
         if len(_lora_by_session) > 500:  # bounded: drop oldest
@@ -5815,7 +5847,19 @@ def web():
             yield f"❌ '{name}' is not in the registry.", gr.update(), gr.update(), ""
             return
         if entry.get("kind") == "lora":
-            yield f"ℹ️ '{name}' is a LoRA: it is active right after verification and needs no test-load. Use Delete to remove it.", gr.update(), gr.update(), ""
+            # LoRAs need no GPU test-load: verification at download time is the
+            # gate. "Activate" simply un-hides a hidden LoRA.
+            if entry.get("status") == "active":
+                yield f"ℹ️ LoRA '{name}' is already active.", gr.update(), gr.update(), ""
+                return
+            entry["status"] = "active"
+            entry.pop("last_error", None)
+            try:
+                write_model_registry_file(registry)
+            except Exception as error:  # noqa: BLE001
+                yield _registry_write_failed(error, "Could not re-activate the LoRA")
+                return
+            yield _mm_outputs(f"✅ LoRA **{name}** is active again (reload the page to see it under Settings → LoRA).")
             return
         if entry.get("status") == "active":
             yield f"ℹ️ '{name}' is already active.", gr.update(), gr.update(), ""
@@ -5946,6 +5990,8 @@ def web():
             registry["default"] = None if name == DEFAULT_MODEL_NAME else name
         else:
             entry = _find_entry(registry, name)
+            if entry is not None and entry.get("kind") == "lora":
+                return _mm_outputs(f"❌ '{name}' is a LoRA; only a checkpoint can be the default model.")
             if entry is None or entry.get("status") != "active":
                 return _mm_outputs(f"❌ Only an *active* model can be the default ('{name}' is not).")
             registry["default"] = name
