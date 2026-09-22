@@ -88,6 +88,22 @@ def load_model_registry(reload_volume=False):
     return registry
 
 
+def registry_default_model(reload_volume=False):
+    """Name of the model the UI should pre-select: the registry's "default"
+    entry when it names a currently offered model, else DEFAULT_MODEL_NAME."""
+    import json
+
+    registry = load_model_registry(reload_volume=reload_volume)
+    try:
+        with open(MODEL_REGISTRY_PATH, "r", encoding="utf-8") as fh:
+            default = json.load(fh).get("default")
+        if isinstance(default, str) and default in registry:
+            return default
+    except Exception:  # noqa: BLE001  (missing/malformed file → built-in default)
+        pass
+    return DEFAULT_MODEL_NAME
+
+
 # ============================================================
 # BUILD: NMKD UPSCALER
 # ============================================================
@@ -1225,6 +1241,44 @@ class Model:
     def ready(self):
         """Returns only after Modal container initialization is complete."""
         return True
+
+
+    @modal.method()
+    def test_load(self, model_name):
+        """Model Manager: load `model_name` from the registry and render one tiny
+        image to prove the checkpoint works. Returns a result dict; never raises.
+        Does not touch the registry file — the web side decides what to record.
+        `_ensure_model` already reloads the Volume for non-built-in names, so a
+        checkpoint staged after this container started is visible here."""
+        import time
+        import torch
+
+        started = time.monotonic()
+        try:
+            self._ensure_model(model_name)
+            self._set_sampler("DPM++ 2M SDE Karras")
+            self._select_vae(False)
+            generator = torch.Generator(device="cuda").manual_seed(12345)
+            with torch.inference_mode():
+                image = self.pipe(
+                    prompt="a photo of a red apple on a wooden table",
+                    negative_prompt="blurry",
+                    width=512,
+                    height=512,
+                    num_inference_steps=4,
+                    guidance_scale=3.5,
+                    generator=generator,
+                ).images[0]
+            if image.size != (512, 512):
+                raise RuntimeError(f"unexpected output size {image.size}")
+            seconds = time.monotonic() - started
+            print(f"APERTURE_MODELS test_load ok name={model_name!r} seconds={seconds:.1f}", flush=True)
+            return {"ok": True, "seconds": round(seconds, 1),
+                    "message": f"Loaded and rendered a 512px test image in {seconds:.0f} s."}
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_MODELS test_load FAILED name={model_name!r}: {error!r}", flush=True)
+            return {"ok": False, "seconds": round(time.monotonic() - started, 1),
+                    "message": f"{type(error).__name__}: {str(error)[:300]}"}
 
 
     # ========================================================
@@ -5426,6 +5480,226 @@ def web():
             return f"❌ Could not save the key: {error}", "", ""
         return message, "", ""
 
+    # ---- Model Manager step 2: test-load / activate / hide / default / delete / rollback ----
+
+    def registry_model_names():
+        """Names of all registry (non-built-in) entries, any status, for the admin dropdown."""
+        try:
+            config_volume.reload()
+        except Exception:  # noqa: BLE001
+            pass
+        return [
+            m.get("name") for m in read_model_registry_file()["models"]
+            if isinstance(m, dict) and isinstance(m.get("name"), str)
+        ]
+
+    def _mm_outputs(status_text):
+        """Common outputs: status, table, dropdown choices, cleared admin secret."""
+        names = registry_model_names()
+        return (
+            status_text,
+            models_table_markdown(),
+            gr.update(choices=names, value=(names[0] if names else None)),
+            "",
+        )
+
+    def _find_entry(registry, name):
+        for entry in registry["models"]:
+            if isinstance(entry, dict) and entry.get("name") == name:
+                return entry
+        return None
+
+    def activate_model(name, gpu_choice_value, admin_secret):
+        """Generator: admin check → GPU test-load (same L4 variant the UI uses)
+        → on success mark 'active' (dropdown picks it up on next page load).
+        On failure mark 'failed' and keep the file so the admin can inspect/delete."""
+        error = _admin_ok(admin_secret)
+        if error:
+            yield error, gr.update(), gr.update(), ""
+            return
+        name = (name or "").strip()
+        if not name:
+            yield "❌ Choose a model from the list first.", gr.update(), gr.update(), ""
+            return
+        try:
+            config_volume.reload()
+        except Exception:  # noqa: BLE001
+            pass
+        registry = read_model_registry_file()
+        entry = _find_entry(registry, name)
+        if entry is None:
+            yield f"❌ '{name}' is not in the registry.", gr.update(), gr.update(), ""
+            return
+        if entry.get("status") == "active":
+            yield f"ℹ️ '{name}' is already active.", gr.update(), gr.update(), ""
+            return
+        if entry.get("status") not in ("staged", "hidden", "failed"):
+            yield f"❌ '{name}' has status '{entry.get('status')}' and cannot be activated.", gr.update(), gr.update(), ""
+            return
+
+        # Temporarily expose the model as active so the GPU side can resolve it;
+        # this is reverted below unless the test passes.
+        previous_status = entry.get("status")
+        entry["status"] = "active"
+        entry.pop("last_error", None)
+        try:
+            write_model_registry_file(registry)
+        except Exception as error:  # noqa: BLE001
+            yield (f"❌ Could not update the registry: {error}",) + _mm_outputs("")[1:]
+            return
+
+        started = _time.monotonic()
+        selected_gpu = GPU_OPTIONS.get(gpu_choice_value, "L4")
+        yield f"⏳ Test-loading **{name}** on {selected_gpu} … (cold start + load can take 1–3 minutes)", gr.update(), gr.update(), ""
+        result = {"ok": False, "message": "no result"}
+        try:
+            worker = Model.with_options(
+                gpu=selected_gpu, max_containers=1, scaledown_window=GPU_SCALEDOWN_SECONDS,
+            )()
+            call = worker.test_load.spawn(name)
+            while True:
+                try:
+                    result = call.get(timeout=10)
+                    break
+                except TimeoutError:
+                    elapsed = int(_time.monotonic() - started)
+                    if elapsed > 1500:
+                        raise RuntimeError("test-load did not finish within 25 minutes")
+                    yield f"⏳ Test-loading **{name}** … {elapsed} s elapsed", gr.update(), gr.update(), ""
+        except Exception as error:  # noqa: BLE001
+            result = {"ok": False, "message": f"{type(error).__name__}: {str(error)[:300]}"}
+
+        # Re-read (the download job or another admin action may have written meanwhile).
+        try:
+            config_volume.reload()
+        except Exception:  # noqa: BLE001
+            pass
+        registry = read_model_registry_file()
+        entry = _find_entry(registry, name)
+        if entry is not None:
+            if result.get("ok"):
+                entry["status"] = "active"
+                entry["tested_utc"] = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())
+                entry.pop("last_error", None)
+            else:
+                entry["status"] = "failed" if previous_status != "hidden" else "hidden"
+                entry["last_error"] = str(result.get("message", ""))[:300]
+            try:
+                write_model_registry_file(registry)
+            except Exception as error:  # noqa: BLE001
+                yield (f"❌ Test finished but the registry could not be saved: {error}",) + _mm_outputs("")[1:]
+                return
+        if result.get("ok"):
+            print(f"APERTURE_MODELS activated name={name!r}", flush=True)
+            yield _mm_outputs(
+                f"✅ **{name}** passed ({result.get('seconds', '?')} s) and is now **active**. "
+                "Reload the page to see it in the Model dropdown."
+            )
+        else:
+            print(f"APERTURE_MODELS activation FAILED name={name!r}: {result.get('message')}", flush=True)
+            yield _mm_outputs(
+                f"❌ **{name}** failed the test-load and was marked *failed*: {result.get('message')}"
+            )
+
+    def hide_model(name, admin_secret):
+        error = _admin_ok(admin_secret)
+        if error:
+            return error, gr.update(), gr.update(), ""
+        name = (name or "").strip()
+        registry = read_model_registry_file()
+        entry = _find_entry(registry, name)
+        if entry is None:
+            return _mm_outputs(f"❌ '{name}' is not in the registry.")
+        if entry.get("status") != "active":
+            return _mm_outputs(f"ℹ️ '{name}' is not active (status: {entry.get('status')}).")
+        entry["status"] = "hidden"
+        if registry.get("default") == name:
+            registry["default"] = None
+        try:
+            write_model_registry_file(registry)
+        except Exception as error:  # noqa: BLE001
+            return _mm_outputs(f"❌ Could not update the registry: {error}")
+        return _mm_outputs(f"✅ **{name}** hidden. It stays on the Volume and can be re-activated.")
+
+    def set_default_model(name, admin_secret):
+        error = _admin_ok(admin_secret)
+        if error:
+            return error, gr.update(), gr.update(), ""
+        name = (name or "").strip()
+        registry = read_model_registry_file()
+        if name in MODEL_REGISTRY:
+            registry["default"] = None if name == DEFAULT_MODEL_NAME else name
+        else:
+            entry = _find_entry(registry, name)
+            if entry is None or entry.get("status") != "active":
+                return _mm_outputs(f"❌ Only an *active* model can be the default ('{name}' is not).")
+            registry["default"] = name
+        try:
+            write_model_registry_file(registry)
+        except Exception as error:  # noqa: BLE001
+            return _mm_outputs(f"❌ Could not update the registry: {error}")
+        return _mm_outputs(f"✅ Default model is now **{name}** (applies on next page load).")
+
+    def delete_model(name, admin_secret):
+        """Remove a non-active registry entry and its staged checkpoint file."""
+        error = _admin_ok(admin_secret)
+        if error:
+            return error, gr.update(), gr.update(), ""
+        name = (name or "").strip()
+        registry = read_model_registry_file()
+        entry = _find_entry(registry, name)
+        if entry is None:
+            return _mm_outputs(f"❌ '{name}' is not in the registry.")
+        if entry.get("status") == "active":
+            return _mm_outputs(f"❌ Hide **{name}** first; active models cannot be deleted.")
+        path = str(entry.get("path") or "")
+        removed_file = False
+        if path.startswith(MODEL_STAGING_DIR + "/"):
+            try:
+                _os.remove(path)
+                removed_file = True
+                model_volume.commit()
+            except FileNotFoundError:
+                pass
+            except Exception as error:  # noqa: BLE001
+                return _mm_outputs(f"❌ Could not delete the checkpoint file: {error}")
+        registry["models"] = [m for m in registry["models"] if m is not entry]
+        if registry.get("default") == name:
+            registry["default"] = None
+        try:
+            write_model_registry_file(registry)
+        except Exception as error:  # noqa: BLE001
+            return _mm_outputs(f"❌ File handled but the registry could not be saved: {error}")
+        return _mm_outputs(
+            f"✅ **{name}** removed from the registry"
+            + (" and its file deleted from the Volume." if removed_file else ".")
+        )
+
+    def rollback_registry(admin_secret):
+        """Restore the newest models.json backup (written before every change)."""
+        import glob as _glob
+        import shutil as _shutil
+
+        error = _admin_ok(admin_secret)
+        if error:
+            return error, gr.update(), gr.update(), ""
+        try:
+            config_volume.reload()
+        except Exception:  # noqa: BLE001
+            pass
+        backups = sorted(_glob.glob(f"{MODEL_REGISTRY_PATH}.bak-*"))
+        if not backups:
+            return _mm_outputs("ℹ️ No registry backup exists yet.")
+        newest = backups[-1]
+        try:
+            _shutil.copyfile(newest, MODEL_REGISTRY_PATH + ".tmp")
+            _os.replace(MODEL_REGISTRY_PATH + ".tmp", MODEL_REGISTRY_PATH)
+            _os.remove(newest)  # consumed, so a second rollback goes one step further back
+            config_volume.commit()
+        except Exception as error:  # noqa: BLE001
+            return _mm_outputs(f"❌ Rollback failed: {error}")
+        return _mm_outputs(f"✅ Registry restored from backup `{_os.path.basename(newest)}`.")
+
 
     STUDIO_THEME = gr.themes.Base(
         primary_hue=gr.themes.colors.amber,
@@ -5948,6 +6222,26 @@ def web():
                             type="password", elem_id="mm_civitai_key", scale=3,
                         )
                         mm_save_key_btn = gr.Button("Save key", size="sm", elem_id="mm_save_key_btn")
+                    gr.Markdown(
+                        "**Manage a registered model.** *Test & activate* loads it on the GPU and "
+                        "renders a small test image; only a passing model becomes selectable. "
+                        "*Rollback* restores the registry to its state before the last change.",
+                        elem_id="mm_manage_help",
+                    )
+                    with gr.Row():
+                        _mm_names = registry_model_names()
+                        mm_select = gr.Dropdown(
+                            choices=_mm_names, value=(_mm_names[0] if _mm_names else None),
+                            label="Registered model", elem_id="mm_select", scale=3,
+                        )
+                        mm_activate_btn = gr.Button(
+                            "Test & activate", size="sm", variant="primary", elem_id="mm_activate_btn",
+                        )
+                    with gr.Row():
+                        mm_hide_btn = gr.Button("Hide", size="sm", elem_id="mm_hide_btn")
+                        mm_default_btn = gr.Button("Set as default", size="sm", elem_id="mm_default_btn")
+                        mm_delete_btn = gr.Button("Delete (non-active)", size="sm", elem_id="mm_delete_btn")
+                        mm_rollback_btn = gr.Button("Rollback last change", size="sm", elem_id="mm_rollback_btn")
 
             # ============================ RIGHT: results ============================
             with gr.Column(scale=7, elem_id="desktop_output"):
@@ -6213,9 +6507,11 @@ def web():
         )
 
         def refresh_model_choices(current_value):
-            """Page-open hook: pick up models registered since this container started."""
+            """Page-open hook: pick up models registered since this container started
+            and pre-select the admin-chosen default (falls back to the built-in)."""
             choices = list(load_model_registry(reload_volume=True).keys())
-            value = current_value if current_value in choices else DEFAULT_MODEL_NAME
+            default = registry_default_model()
+            value = default if default in choices else DEFAULT_MODEL_NAME
             return gr.update(choices=choices, value=value)
 
         demo.load(
@@ -6250,6 +6546,39 @@ def web():
             fn=save_civitai_key,
             inputs=[mm_civitai_key, mm_secret],
             outputs=[mm_status, mm_civitai_key, mm_secret],
+            queue=False,
+        )
+        # Test-load shares the download queue (concurrency_limit=1, separate from
+        # Generate/Inpaint) so two admin GPU jobs never overlap.
+        mm_activate_btn.click(
+            fn=activate_model,
+            inputs=[mm_select, gpu_choice, mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
+            concurrency_limit=1,
+            concurrency_id="model_manager",
+        )
+        mm_hide_btn.click(
+            fn=hide_model,
+            inputs=[mm_select, mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
+            queue=False,
+        )
+        mm_default_btn.click(
+            fn=set_default_model,
+            inputs=[mm_select, mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
+            queue=False,
+        )
+        mm_delete_btn.click(
+            fn=delete_model,
+            inputs=[mm_select, mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
+            queue=False,
+        )
+        mm_rollback_btn.click(
+            fn=rollback_registry,
+            inputs=[mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
             queue=False,
         )
 
