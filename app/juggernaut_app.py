@@ -678,7 +678,8 @@ def write_model_registry_file(data):
 
     os.makedirs(os.path.dirname(MODEL_REGISTRY_PATH), exist_ok=True)
     if os.path.isfile(MODEL_REGISTRY_PATH):
-        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+        now = time.time()
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + f"-{int((now % 1) * 1_000_000):06d}"
         shutil.copyfile(MODEL_REGISTRY_PATH, f"{MODEL_REGISTRY_PATH}.bak-{stamp}")
         backups = sorted(glob.glob(f"{MODEL_REGISTRY_PATH}.bak-*"))
         for old in backups[:-MODEL_REGISTRY_BACKUPS]:
@@ -1244,23 +1245,60 @@ class Model:
 
 
     @modal.method()
-    def test_load(self, model_name):
-        """Model Manager: load `model_name` from the registry and render one tiny
-        image to prove the checkpoint works. Returns a result dict; never raises.
-        Does not touch the registry file — the web side decides what to record.
-        `_ensure_model` already reloads the Volume for non-built-in names, so a
-        checkpoint staged after this container started is visible here."""
+    def test_load(self, model_name, ckpt_path):
+        """Model Manager: load the checkpoint at `ckpt_path` into a throw-away
+        pipeline and render one tiny image to prove it works. Returns a result
+        dict; never raises. Deliberately independent of the registry and of the
+        serving cache (`_model_cache` / `self.pipe`), so an untested model never
+        has to be marked "active" and a failed test cannot disturb the pipeline
+        the next user generation will use. `model_name` is only for logging."""
+        import gc
+        import os
         import time
         import torch
 
+        from diffusers import StableDiffusionXLPipeline, DPMSolverMultistepScheduler
+
         started = time.monotonic()
+        pipe = None
         try:
-            self._ensure_model(model_name)
-            self._set_sampler("DPM++ 2M SDE Karras")
-            self._select_vae(False)
+            ckpt_path = str(ckpt_path or "")
+            if not ckpt_path.startswith("/models/"):
+                raise ValueError("checkpoint path must be on the models Volume")
+            try:
+                model_volume.reload()  # staged after this container started
+            except Exception as error:  # noqa: BLE001
+                print(f"APERTURE_MODELS test_load volume reload skipped: {error!r}", flush=True)
+            if not os.path.isfile(ckpt_path):
+                raise FileNotFoundError(f"checkpoint not found on volume: {ckpt_path}")
+
+            # Free the serving pipeline's VRAM first on 24 GB cards; it is reloaded
+            # lazily by _ensure_model on the next generation (same as an LRU eviction).
+            total_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+            if total_gb < 40 and hasattr(self, "_model_cache"):
+                for cached in list(self._model_cache):
+                    pipe_e, img_e, _vae_e = self._model_cache.pop(cached)
+                    del pipe_e, img_e, _vae_e
+                    print(f"JUGGERNAUT_MODEL evicted={cached} reason=test_load", flush=True)
+                self.current_model_name = None
+                gc.collect()
+                torch.cuda.empty_cache()
+
+            pipe = StableDiffusionXLPipeline.from_single_file(
+                ckpt_path,
+                config="stabilityai/stable-diffusion-xl-base-1.0",
+                torch_dtype=torch.float16,
+                use_safetensors=True,
+            ).to("cuda")
+            pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+                self._scheduler_base_config,
+                algorithm_type="sde-dpmsolver++",
+                use_karras_sigmas=True,
+            )
+            pipe.enable_vae_tiling()
             generator = torch.Generator(device="cuda").manual_seed(12345)
             with torch.inference_mode():
-                image = self.pipe(
+                image = pipe(
                     prompt="a photo of a red apple on a wooden table",
                     negative_prompt="blurry",
                     width=512,
@@ -1279,6 +1317,10 @@ class Model:
             print(f"APERTURE_MODELS test_load FAILED name={model_name!r}: {error!r}", flush=True)
             return {"ok": False, "seconds": round(time.monotonic() - started, 1),
                     "message": f"{type(error).__name__}: {str(error)[:300]}"}
+        finally:
+            del pipe
+            gc.collect()
+            torch.cuda.empty_cache()
 
 
     # ========================================================
@@ -5533,14 +5575,18 @@ def web():
         if entry.get("status") == "active":
             yield f"ℹ️ '{name}' is already active.", gr.update(), gr.update(), ""
             return
-        if entry.get("status") not in ("staged", "hidden", "failed"):
+        # "testing" is allowed too: it is what remains if a previous attempt crashed.
+        if entry.get("status") not in ("staged", "hidden", "failed", "testing"):
             yield f"❌ '{name}' has status '{entry.get('status')}' and cannot be activated.", gr.update(), gr.update(), ""
             return
+        ckpt_path = str(entry.get("path") or "")
 
-        # Temporarily expose the model as active so the GPU side can resolve it;
-        # this is reverted below unless the test passes.
+        # State machine: <previous> → "testing" → "active" (pass) | "failed" (fail).
+        # The model is NEVER written as "active" before the GPU test has passed;
+        # "testing" is not offered by load_model_registry, so users cannot select
+        # it, and a crash mid-test leaves "testing" (re-activatable), never "active".
         previous_status = entry.get("status")
-        entry["status"] = "active"
+        entry["status"] = "testing"
         entry.pop("last_error", None)
         try:
             write_model_registry_file(registry)
@@ -5556,7 +5602,7 @@ def web():
             worker = Model.with_options(
                 gpu=selected_gpu, max_containers=1, scaledown_window=GPU_SCALEDOWN_SECONDS,
             )()
-            call = worker.test_load.spawn(name)
+            call = worker.test_load.spawn(name, ckpt_path)
             while True:
                 try:
                     result = call.get(timeout=10)
@@ -5569,26 +5615,42 @@ def web():
         except Exception as error:  # noqa: BLE001
             result = {"ok": False, "message": f"{type(error).__name__}: {str(error)[:300]}"}
 
-        # Re-read (the download job or another admin action may have written meanwhile).
+        # Re-read: the registry may have been changed meanwhile (all admin
+        # mutations share one Gradio queue, but the download job runs elsewhere).
         try:
             config_volume.reload()
         except Exception:  # noqa: BLE001
             pass
         registry = read_model_registry_file()
         entry = _find_entry(registry, name)
-        if entry is not None:
-            if result.get("ok"):
-                entry["status"] = "active"
-                entry["tested_utc"] = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())
-                entry.pop("last_error", None)
-            else:
-                entry["status"] = "failed" if previous_status != "hidden" else "hidden"
-                entry["last_error"] = str(result.get("message", ""))[:300]
-            try:
-                write_model_registry_file(registry)
-            except Exception as error:  # noqa: BLE001
-                yield (f"❌ Test finished but the registry could not be saved: {error}",) + _mm_outputs("")[1:]
-                return
+        if entry is None:
+            print(f"APERTURE_MODELS activation aborted: entry {name!r} disappeared during test", flush=True)
+            yield _mm_outputs(
+                f"⚠️ **{name}** was removed from the registry while the test ran "
+                f"(test result: {'pass' if result.get('ok') else 'fail'}). Nothing was recorded."
+            )
+            return
+        if entry.get("status") != "testing":
+            print(f"APERTURE_MODELS activation aborted: entry {name!r} changed to {entry.get('status')!r} during test", flush=True)
+            yield _mm_outputs(
+                f"⚠️ **{name}** changed to status *{entry.get('status')}* while the test ran; "
+                "its state was left as is."
+            )
+            return
+        if result.get("ok"):
+            entry["status"] = "active"
+            entry["tested_utc"] = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())
+            entry.pop("last_error", None)
+        else:
+            entry["status"] = "hidden" if previous_status == "hidden" else "failed"
+            entry["last_error"] = str(result.get("message", ""))[:300]
+        try:
+            write_model_registry_file(registry)
+        except Exception as error:  # noqa: BLE001
+            # Registry still says "testing" → not selectable; admin can retry.
+            yield (f"❌ Test finished ({'pass' if result.get('ok') else 'fail'}) but the registry "
+                   f"could not be saved: {error}. The model stays in *testing*; try again.",) + _mm_outputs("")[1:]
+            return
         if result.get("ok"):
             print(f"APERTURE_MODELS activated name={name!r}", flush=True)
             yield _mm_outputs(
@@ -5598,7 +5660,7 @@ def web():
         else:
             print(f"APERTURE_MODELS activation FAILED name={name!r}: {result.get('message')}", flush=True)
             yield _mm_outputs(
-                f"❌ **{name}** failed the test-load and was marked *failed*: {result.get('message')}"
+                f"❌ **{name}** failed the test-load and was marked *{entry['status']}*: {result.get('message')}"
             )
 
     def hide_model(name, admin_secret):
@@ -5654,9 +5716,21 @@ def web():
             return _mm_outputs(f"❌ Hide **{name}** first; active models cannot be deleted.")
         path = str(entry.get("path") or "")
         removed_file = False
-        if path.startswith(MODEL_STAGING_DIR + "/"):
+        # Containment is checked on the RESOLVED path (realpath follows symlinks
+        # and collapses ".."), and the file itself must not be a symlink.
+        staging_real = _os.path.realpath(MODEL_STAGING_DIR)
+        path_real = _os.path.realpath(path) if path else ""
+        inside_staging = (
+            bool(path_real)
+            and _os.path.commonpath([staging_real, path_real]) == staging_real
+            and path_real != staging_real
+            and not _os.path.islink(path)
+        )
+        if path and not inside_staging:
+            print(f"APERTURE_MODELS delete: file kept (outside staging): {path!r}", flush=True)
+        if inside_staging:
             try:
-                _os.remove(path)
+                _os.remove(path_real)
                 removed_file = True
                 model_volume.commit()
             except FileNotFoundError:
@@ -6528,13 +6602,17 @@ def web():
             queue=False,
         )
 
-        # Model Manager: its own queue (concurrency_limit=1) so a long download
-        # never blocks the Generate/Inpaint queues.
+        # Model Manager: EVERY handler that writes /config/models.json or the
+        # Civitai key runs on ONE shared queue ("model_manager", limit 1), so
+        # registry mutations are serialized and never overlap each other or a
+        # running download/test. It is separate from the Generate/Inpaint queues,
+        # so a long download never blocks users. Read-only refresh stays unqueued.
+        _MM_QUEUE = {"concurrency_limit": 1, "concurrency_id": "model_manager"}
         mm_stage_btn.click(
             fn=stage_model,
             inputs=[mm_url, mm_name, mm_secret],
             outputs=[mm_status, mm_table, mm_secret],
-            concurrency_limit=1,
+            **_MM_QUEUE,
         )
         mm_refresh_btn.click(
             fn=refresh_models_table,
@@ -6546,40 +6624,37 @@ def web():
             fn=save_civitai_key,
             inputs=[mm_civitai_key, mm_secret],
             outputs=[mm_status, mm_civitai_key, mm_secret],
-            queue=False,
+            **_MM_QUEUE,
         )
-        # Test-load shares the download queue (concurrency_limit=1, separate from
-        # Generate/Inpaint) so two admin GPU jobs never overlap.
         mm_activate_btn.click(
             fn=activate_model,
             inputs=[mm_select, gpu_choice, mm_secret],
             outputs=[mm_status, mm_table, mm_select, mm_secret],
-            concurrency_limit=1,
-            concurrency_id="model_manager",
+            **_MM_QUEUE,
         )
         mm_hide_btn.click(
             fn=hide_model,
             inputs=[mm_select, mm_secret],
             outputs=[mm_status, mm_table, mm_select, mm_secret],
-            queue=False,
+            **_MM_QUEUE,
         )
         mm_default_btn.click(
             fn=set_default_model,
             inputs=[mm_select, mm_secret],
             outputs=[mm_status, mm_table, mm_select, mm_secret],
-            queue=False,
+            **_MM_QUEUE,
         )
         mm_delete_btn.click(
             fn=delete_model,
             inputs=[mm_select, mm_secret],
             outputs=[mm_status, mm_table, mm_select, mm_secret],
-            queue=False,
+            **_MM_QUEUE,
         )
         mm_rollback_btn.click(
             fn=rollback_registry,
             inputs=[mm_secret],
             outputs=[mm_status, mm_table, mm_select, mm_secret],
-            queue=False,
+            **_MM_QUEUE,
         )
 
         demo.queue(
