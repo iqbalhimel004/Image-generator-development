@@ -1371,6 +1371,9 @@ class Model:
         started = time.monotonic()
         pipe = None
         try:
+            # This method evicts the serving cache below; never do that while a
+            # previous generation's worker thread may still be running.
+            self._refuse_if_worker_busy()
             # Resolve BOTH sides: on Modal the mount point itself (/models) is a
             # symlink into /__modal/volumes/<id>, so comparing a resolved path
             # against the literal "/models" rejects every valid checkpoint.
@@ -2147,6 +2150,25 @@ class Model:
     # MODEL SELECTION (on-demand load, small VRAM cache)
     # ========================================================
 
+    def _refuse_if_worker_busy(self):
+        """Every method that evicts, reloads or replaces the serving pipeline
+        (self.pipe / self.img2img / _model_cache) must call this first.
+
+        A previous request's generation worker thread can outlive its input
+        (client cancellation or Modal's input timeout interrupt the join in
+        generate_one_progress; the daemon thread itself cannot be stopped).
+        `_worker_busy` is set before that thread starts and cleared only after a
+        completed join — or here, once the thread is observed to have ended.
+        While it is alive, refuse rather than touch shared state underneath it."""
+        busy = getattr(self, "_worker_busy", None)
+        if busy is not None:
+            if busy.is_alive():
+                raise RuntimeError(
+                    "The previous generation is still finishing on this GPU container; "
+                    "please retry in a moment."
+                )
+            self._worker_busy = None
+
     def _ensure_model(self, model_name):
         """Make `model_name` the active pipeline; load it from the Volume
         on first use. Keeps 1 pipeline resident on 24 GB GPUs, 2 on >= 40 GB."""
@@ -2194,17 +2216,7 @@ class Model:
             print(f"JUGGERNAUT_MODEL evicted={evict_name} reason={reason}", flush=True)
 
         ckpt = registry[name]
-        # A previous request's worker thread outlived its input (see the join in
-        # generate_one_progress). Never evict/reload the pipeline while that thread
-        # may still be using it — refuse cleanly; the client can simply retry.
-        busy = getattr(self, "_worker_busy", None)
-        if busy is not None:
-            if busy.is_alive():
-                raise RuntimeError(
-                    "The previous generation is still finishing on this GPU container; "
-                    "please retry in a moment."
-                )
-            self._worker_busy = None
+        self._refuse_if_worker_busy()
         # A previous request could not unload its LoRA cleanly: drop the tainted
         # pipeline so this request loads the checkpoint fresh from disk.
         if getattr(self, "_pipeline_dirty", False):
