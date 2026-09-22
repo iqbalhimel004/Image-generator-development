@@ -3470,13 +3470,16 @@ def web():
     # generate_stream reads them back through request.session_hash.
     _lora_by_session = {}
 
-    def _session_key(request):
+    def _lora_session_key(request):
+        # NOTE: web() already defines a zero-argument `_session_key()` (HMAC key for
+        # the auth cookie) further down; a nested def with that name would shadow
+        # this one at call time. Keep this helper's name unique.
         import re as _lk_re
         raw = (getattr(request, "session_hash", None) if request is not None else None) or "no-session"
         return _lk_re.sub(r"[^A-Za-z0-9_.-]+", "_", raw)[:96]
 
     def set_session_lora(lora_name, lora_strength, request: gr.Request):
-        key = _session_key(request)
+        key = _lora_session_key(request)
         name = (lora_name or "").strip()
         if name and name != "None":
             _lora_by_session[key] = (name, 0.8 if lora_strength is None else float(lora_strength))
@@ -3961,7 +3964,7 @@ def web():
 
         # Optional LoRA chosen in Settings for this session (see _lora_by_session).
         _lora_sel_name, _lora_sel_path, _lora_sel_strength = "", "", 0.8
-        _lora_sel = _lora_by_session.get(_session_key(request))
+        _lora_sel = _lora_by_session.get(_lora_session_key(request))
         if _lora_sel:
             _lora_sel_name, _lora_sel_strength = _lora_sel[0], float(_lora_sel[1])
             _lora_sel_path = load_lora_registry().get(_lora_sel_name, "")
