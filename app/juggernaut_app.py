@@ -5501,22 +5501,30 @@ def web():
         return "\n".join(rows)
 
     def refresh_models_table():
-        return models_table_markdown()
+        """Refresh button: table AND the admin dropdown (Blocks are built once per
+        container, so the dropdown's choices are otherwise frozen at build time)."""
+        names = registry_model_names()
+        return models_table_markdown(), gr.update(choices=names, value=(names[0] if names else None))
+
+    def refresh_mm_select():
+        """Page-open hook: repopulate the admin dropdown from the registry."""
+        names = registry_model_names()
+        return gr.update(choices=names, value=(names[0] if names else None))
 
     def stage_model(url, name, admin_secret):
         """Streams status while the CPU downloader function runs; the admin
-        secret field is always cleared."""
+        secret field is always cleared. Outputs: status, table, admin dropdown, secret."""
         error = _admin_ok(admin_secret)
         if error:
-            yield error, gr.update(), ""
+            yield error, gr.update(), gr.update(), ""
             return
         url = (url or "").strip()
         name = " ".join((name or "").split())
         if not url or not name:
-            yield "❌ Both the checkpoint URL and a display name are required.", gr.update(), ""
+            yield "❌ Both the checkpoint URL and a display name are required.", gr.update(), gr.update(), ""
             return
         started = _time.monotonic()
-        yield f"⏳ Starting download of **{name}** …", gr.update(), ""
+        yield f"⏳ Starting download of **{name}** …", gr.update(), gr.update(), ""
         try:
             call = download_checkpoint.spawn(url, name)
             while True:
@@ -5535,15 +5543,15 @@ def web():
                     yield (
                         f"⏳ Downloading and verifying **{name}** … {elapsed} s elapsed "
                         "(a 6.5 GB checkpoint typically takes 2–6 minutes)"
-                    ), gr.update(), ""
+                    ), gr.update(), gr.update(), ""
         except Exception as error:  # noqa: BLE001
             print(f"APERTURE_MODELS stage_model FAILED: {error!r}", flush=True)
-            yield f"❌ Download job failed: {error}", models_table_markdown(), ""
+            yield f"❌ Download job failed: {error}", models_table_markdown(), refresh_mm_select(), ""
             return
         if result.get("ok"):
-            yield f"✅ {result['message']} It is *staged*; activation comes in the next step.", models_table_markdown(), ""
+            yield f"✅ {result['message']} It is *staged*; activation comes in the next step.", models_table_markdown(), refresh_mm_select(), ""
         else:
-            yield f"❌ {result.get('message', 'unknown error')}", models_table_markdown(), ""
+            yield f"❌ {result.get('message', 'unknown error')}", models_table_markdown(), refresh_mm_select(), ""
 
     def save_civitai_key(api_key, admin_secret):
         """Outputs: status, cleared key field, cleared admin-secret field."""
@@ -6697,13 +6705,21 @@ def web():
         mm_stage_btn.click(
             fn=stage_model,
             inputs=[mm_url, mm_name, mm_secret],
-            outputs=[mm_status, mm_table, mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
             **_MM_QUEUE,
         )
         mm_refresh_btn.click(
             fn=refresh_models_table,
             inputs=None,
-            outputs=[mm_table],
+            outputs=[mm_table, mm_select],
+            queue=False,
+        )
+        # Page open: the admin dropdown's choices are frozen at Blocks-build time
+        # (one build per web container), so refresh them like the main Model dropdown.
+        demo.load(
+            fn=refresh_mm_select,
+            inputs=None,
+            outputs=[mm_select],
             queue=False,
         )
         mm_save_key_btn.click(
