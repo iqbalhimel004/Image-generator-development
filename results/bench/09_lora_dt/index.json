@@ -1,0 +1,138 @@
+[
+ {
+  "name": "w1_jug_fast_dt07",
+  "seed": 1508406389,
+  "size": [
+   768,
+   1024
+  ],
+  "seconds": 23.2,
+  "cfg": {
+   "mode": "Fast",
+   "sampler": "DPM++ 2M SDE Karras",
+   "width": 768,
+   "height": 1024,
+   "steps": 20,
+   "cfg": 3.5,
+   "upscale": 1.0,
+   "detail_steps": 8,
+   "face_detailer": true,
+   "face_prompt": "",
+   "face_confidence": 0.3,
+   "hand_detailer": false,
+   "hand_prompt": "",
+   "hand_confidence": 0.3,
+   "detail_strength": 0.2,
+   "hires_refine": false,
+   "refine_strength": 0.3,
+   "refine_steps": 12,
+   "use_fixed_vae": false,
+   "model_name": "Juggernaut XL Ragnarok",
+   "lora_path": "/models/loras/Detail_Tweaker_XL.safetensors",
+   "lora_strength": 0.7
+  },
+  "prompt": "candid photo of a very heavyset plus-size South Indian woman in her late 20s, plump full-figured body, wide soft torso, full round shoulders, thick soft upper arms, large bust under a modest neckline, round chubby face with full cheeks and a soft double chin, warm medium-brown skin with natural sheen and visible pores, dark hair tied back in a low bun, small black bindi, kajal-lined dark eyes, wide genuine smile showing teeth, small gold jhumka earrings, thin gold pendant necklace, red glass bangles, wearing an emerald green silk kurta with a gold embroidered high round neckline, seated with hands folded on her lap, leaning slightly forward, upper body shot, eye-level camera, 50mm lens, soft indoor event lighting, shallow depth of field, cream wall background, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
+ },
+ {
+  "name": "w1_jug_ultra_dt07",
+  "seed": 1508406389,
+  "size": [
+   1248,
+   1824
+  ],
+  "seconds": 58.0,
+  "cfg": {
+   "mode": "Ultra Realistic",
+   "sampler": "DPM++ 2M SDE Karras",
+   "width": 832,
+   "height": 1216,
+   "steps": 34,
+   "cfg": 3.5,
+   "upscale": 1.5,
+   "detail_steps": 12,
+   "face_detailer": true,
+   "face_prompt": "",
+   "face_confidence": 0.3,
+   "hand_detailer": false,
+   "hand_prompt": "",
+   "hand_confidence": 0.3,
+   "detail_strength": 0.2,
+   "hires_refine": true,
+   "refine_strength": 0.3,
+   "refine_steps": 12,
+   "use_fixed_vae": false,
+   "model_name": "Juggernaut XL Ragnarok",
+   "lora_path": "/models/loras/Detail_Tweaker_XL.safetensors",
+   "lora_strength": 0.7
+  },
+  "prompt": "candid photo of a very heavyset plus-size South Indian woman in her late 20s, plump full-figured body, wide soft torso, full round shoulders, thick soft upper arms, large bust under a modest neckline, round chubby face with full cheeks and a soft double chin, warm medium-brown skin with natural sheen and visible pores, dark hair tied back in a low bun, small black bindi, kajal-lined dark eyes, wide genuine smile showing teeth, small gold jhumka earrings, thin gold pendant necklace, red glass bangles, wearing an emerald green silk kurta with a gold embroidered high round neckline, seated with hands folded on her lap, leaning slightly forward, upper body shot, eye-level camera, 50mm lens, soft indoor event lighting, shallow depth of field, cream wall background, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
+ },
+ {
+  "name": "w2_jug_fast_dt07",
+  "seed": 20260922,
+  "size": [
+   768,
+   1024
+  ],
+  "seconds": 15.4,
+  "cfg": {
+   "mode": "Fast",
+   "sampler": "DPM++ 2M SDE Karras",
+   "width": 768,
+   "height": 1024,
+   "steps": 20,
+   "cfg": 3.5,
+   "upscale": 1.0,
+   "detail_steps": 8,
+   "face_detailer": true,
+   "face_prompt": "",
+   "face_confidence": 0.3,
+   "hand_detailer": false,
+   "hand_prompt": "",
+   "hand_confidence": 0.3,
+   "detail_strength": 0.2,
+   "hires_refine": false,
+   "refine_strength": 0.3,
+   "refine_steps": 12,
+   "use_fixed_vae": false,
+   "model_name": "Juggernaut XL Ragnarok",
+   "lora_path": "/models/loras/Detail_Tweaker_XL.safetensors",
+   "lora_strength": 0.7
+  },
+  "prompt": "editorial portrait of a 30 year old Bangladeshi woman with dark brown skin, oval face, strong cheekbones, natural curly hair tied loosely, minimal makeup, small nose stud, calm direct gaze at camera, wearing a plain white cotton saree with a thin blue border, standing by a window with soft overcast daylight from the left, neutral grey wall, head and shoulders framing, 85mm lens, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
+ },
+ {
+  "name": "w2_jug_ultra_dt07",
+  "seed": 20260922,
+  "size": [
+   1248,
+   1824
+  ],
+  "seconds": 54.1,
+  "cfg": {
+   "mode": "Ultra Realistic",
+   "sampler": "DPM++ 2M SDE Karras",
+   "width": 832,
+   "height": 1216,
+   "steps": 34,
+   "cfg": 3.5,
+   "upscale": 1.5,
+   "detail_steps": 12,
+   "face_detailer": true,
+   "face_prompt": "",
+   "face_confidence": 0.3,
+   "hand_detailer": false,
+   "hand_prompt": "",
+   "hand_confidence": 0.3,
+   "detail_strength": 0.2,
+   "hires_refine": true,
+   "refine_strength": 0.3,
+   "refine_steps": 12,
+   "use_fixed_vae": false,
+   "model_name": "Juggernaut XL Ragnarok",
+   "lora_path": "/models/loras/Detail_Tweaker_XL.safetensors",
+   "lora_strength": 0.7
+  },
+  "prompt": "editorial portrait of a 30 year old Bangladeshi woman with dark brown skin, oval face, strong cheekbones, natural curly hair tied loosely, minimal makeup, small nose stud, calm direct gaze at camera, wearing a plain white cotton saree with a thin blue border, standing by a window with soft overcast daylight from the left, neutral grey wall, head and shoulders framing, 85mm lens, RAW photo, natural skin texture with visible pores, realistic lighting, subtle film grain, shot on a full-frame camera, sharp focus, no retouching"
+ }
+]

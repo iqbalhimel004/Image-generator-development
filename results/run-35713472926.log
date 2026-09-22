@@ -1,0 +1,69 @@
+### run 35713472926 · Tue Sep 22 09:59:38 UTC 2026 · # JOB 62: [B] MAINTENANCE + BENCH ONLY — no deploy, no container stop, no prewarm. (1) Remove the orphaned LCM LoRA file left on the models Volume by the pre-#13 Delete bug and confirm /loras contents. (2) Re-bench Detail Tweaker XL @0.7 on Juggernaut (Fast + Ultra, 2 prompts) -> results/bench/09_lora_dt. Job 60 (deploy) is restored in the next commit.
+== /loras BEFORE ==
+loras/Detail_Tweaker_XL.safetensors
+loras/LCM_LoRA_SDXL.safetensors
+== remove orphan LCM file (entry already deleted from registry) ==
+✓ /loras/LCM_LoRA_SDXL.safetensors was deleted successfully!
+== /loras AFTER ==
+loras/Detail_Tweaker_XL.safetensors
+== registry (models.json) ==
+   RealVisXL V5.0 Lightning     kind=checkpoint status=active
+   Detail Tweaker XL            kind=lora       status=active
+registry consistency OK
+bench syntax OK
+== DETAIL TWEAKER XL @0.7 BENCH (L4, scaledown 300) ==
+    13% Diffusion 5/34
+    15% Diffusion 6/34
+    18% Diffusion 7/34
+    20% Diffusion 8/34
+    22% Diffusion 9/34
+    24% Diffusion 10/34
+    27% Diffusion 11/34
+    29% Diffusion 12/34
+    31% Diffusion 13/34
+    34% Diffusion 14/34
+    36% Diffusion 15/34
+    38% Diffusion 16/34
+    41% Diffusion 17/34
+    43% Diffusion 18/34
+    45% Diffusion 19/34
+    47% Diffusion 20/34
+    50% Diffusion 21/34
+    52% Diffusion 22/34
+    54% Diffusion 23/34
+    57% Diffusion 24/34
+    59% Diffusion 25/34
+    61% Diffusion 26/34
+    63% Diffusion 27/34
+    66% Diffusion 28/34
+    68% Diffusion 29/34
+    70% Diffusion 30/34
+    73% Diffusion 31/34
+    75% Diffusion 32/34
+    77% Diffusion 33/34
+    80% Diffusion 34/34
+    82% Face Detailer
+    88% Face Detailer complete
+    95% Upscaling 1.5x
+    98% Upscale complete
+    98% Hires refine 0.30
+    99% Preparing PNG
+   100% Complete
+   done 1248x1824 seed=20260922 in 54.1s
+
+INDEX: [{"name": "w1_jug_fast_dt07", "size": [768, 1024], "seconds": 23.2}, {"name": "w1_jug_ultra_dt07", "size": [1248, 1824], "seconds": 58.0}, {"name": "w2_jug_fast_dt07", "size": [768, 1024], "seconds": 15.4}, {"name": "w2_jug_ultra_dt07", "size": [1248, 1824], "seconds": 54.1}]
+bench wall=151s
+total 9020
+drwxr-xr-x  2 runner runner    4096 Sep 22 10:02 .
+drwxr-xr-x 11 runner runner    4096 Sep 22 09:59 ..
+-rw-r--r--  1 runner runner    5782 Sep 22 10:02 index.json
+-rw-r--r--  1 runner runner  122010 Sep 22 10:00 w1_jug_fast_dt07.jpg
+-rw-r--r--  1 runner runner 1175583 Sep 22 10:00 w1_jug_fast_dt07.png
+-rw-r--r--  1 runner runner  125492 Sep 22 10:01 w1_jug_ultra_dt07.jpg
+-rw-r--r--  1 runner runner 3300145 Sep 22 10:01 w1_jug_ultra_dt07.png
+-rw-r--r--  1 runner runner  120261 Sep 22 10:01 w2_jug_fast_dt07.jpg
+-rw-r--r--  1 runner runner 1116674 Sep 22 10:01 w2_jug_fast_dt07.png
+-rw-r--r--  1 runner runner  106072 Sep 22 10:02 w2_jug_ultra_dt07.jpg
+-rw-r--r--  1 runner runner 3139685 Sep 22 10:02 w2_jug_ultra_dt07.png
+done
+### exit=0
