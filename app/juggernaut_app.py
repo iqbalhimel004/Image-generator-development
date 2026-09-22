@@ -3257,6 +3257,25 @@ def web():
 
 
     _originals_by_session = {}
+    _ORIGINALS_MAX_SESSIONS = 50
+
+    def _remember_originals(session_key, paths):
+        """Record this session's original PNG paths and bound the store: keep the
+        50 most recently active sessions; evict the oldest and delete its files
+        under /tmp/juggernaut-originals so memory and ephemeral disk cannot grow
+        without limit in a long-lived web container."""
+        import os as _ro_os
+        import shutil as _ro_shutil
+
+        _originals_by_session.pop(session_key, None)   # move-to-end on update
+        _originals_by_session[session_key] = list(paths)
+        while len(_originals_by_session) > _ORIGINALS_MAX_SESSIONS:
+            oldest = next(iter(_originals_by_session))
+            _originals_by_session.pop(oldest, None)
+            _ro_shutil.rmtree(
+                _ro_os.path.join("/tmp/juggernaut-originals", oldest), ignore_errors=True,
+            )
+            print(f"APERTURE_ORIGINALS evicted session={oldest}", flush=True)
 
 
     # ----------------------------------------------------
@@ -3407,6 +3426,21 @@ def web():
 
         background, mask = _mask_from_editor(editor_value)
 
+        # Server-side size guard (mirrors the Generate tab). The editor shrinks
+        # uploads client-side, but a large image sent programmatically or through
+        # a stale editor value would otherwise reach the GPU and can OOM a 16–24 GB
+        # card at strength 1.0.
+        bg_w, bg_h = background.size
+        if bg_w < 256 or bg_w > 1536 or bg_h < 256 or bg_h > 1536:
+            raise gr.Error(
+                f"Inpaint image must be between 256 and 1536 px per side (got {bg_w}x{bg_h}). "
+                "Send it to Inpaint from the gallery or upload a smaller image."
+            )
+        if bg_w * bg_h > 1800000:
+            raise gr.Error(
+                f"Keep the inpaint image within 1.8 megapixels (got {bg_w}x{bg_h})."
+            )
+
         if not (inpaint_prompt or "").strip():
             raise gr.Error("Please enter an Inpaint Prompt.")
         if gpu_choice not in GPU_OPTIONS:
@@ -3530,7 +3564,7 @@ def web():
                 f.write(png_bytes)
             _ip_os.replace(original_path + ".tmp", original_path)
             download_paths.append(original_path)
-            _originals_by_session[safe_session] = list(download_paths)
+            _remember_originals(safe_session, download_paths)
 
             result_img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
             gallery_media = result_img
@@ -4318,9 +4352,7 @@ def web():
                         _original_path
                     )
 
-                    _originals_by_session[
-                        _safe_session
-                    ] = list(download_paths)
+                    _remember_originals(_safe_session, download_paths)
 
                     gallery_media = image
 
@@ -5169,7 +5201,9 @@ def web():
     if (signedOut) return; signedOut = true;
     var msg = reason === 'expired'
       ? 'Signed out after 30 minutes of inactivity. Reloading &mdash; please sign in again.'
-      : 'The password was changed. Reloading &mdash; sign in with the new password.';
+      : reason === 'no-session'
+        ? 'Your session needs to be refreshed. Reloading &mdash; please sign in again.'
+        : 'The password was changed. Reloading &mdash; sign in with the new password.';
     var o = document.createElement('div');
     o.id = 'jug-signed-out';
     o.style.cssText = 'position:fixed;inset:0;z-index:100010;background:rgba(6,6,8,.96);color:#e7eaf0;display:flex;align-items:center;justify-content:center;text-align:center;font-family:Inter,system-ui,sans-serif;padding:24px';
@@ -6817,7 +6851,9 @@ def web():
             elif cookie and not session_active:
                 reason = "expired"
             elif not cookie:
-                reason = "expired"
+                # Valid credentials but no session cookie (fresh tab after a
+                # container restart, cookie cleared, …): not an idle timeout.
+                reason = "no-session"
             else:
                 reason = "ok"
             return Response(
