@@ -2194,6 +2194,17 @@ class Model:
             print(f"JUGGERNAUT_MODEL evicted={evict_name} reason={reason}", flush=True)
 
         ckpt = registry[name]
+        # A previous request's worker thread outlived its input (see the join in
+        # generate_one_progress). Never evict/reload the pipeline while that thread
+        # may still be using it — refuse cleanly; the client can simply retry.
+        busy = getattr(self, "_worker_busy", None)
+        if busy is not None:
+            if busy.is_alive():
+                raise RuntimeError(
+                    "The previous generation is still finishing on this GPU container; "
+                    "please retry in a moment."
+                )
+            self._worker_busy = None
         # A previous request could not unload its LoRA cleanly: drop the tainted
         # pipeline so this request loads the checkpoint fresh from disk.
         if getattr(self, "_pipeline_dirty", False):
@@ -3211,18 +3222,25 @@ class Model:
                 ):
                     break
         finally:
-            # Do not let this input finish (normally OR via cancellation) until the
+            # Do not let this input finish (normally OR via cancellation — Modal's
+            # InputCancellation is a BaseException, hence `finally`) until the
             # worker's own `finally` has run: it unloads this request's LoRA or
             # marks the pipeline dirty. Otherwise the next input on this container
             # could observe the previous request's adapter on the shared
-            # UNet/text encoders. The worker's remaining work after the terminal
-            # event is only the unload, so this join is normally sub-second; the
-            # bound guards against a pathological hang, and on timeout the next
-            # request reloads the checkpoint from disk instead.
-            thread.join(timeout=300)
+            # UNet/text encoders.
+            #   * normal / error path: the worker has already emitted its terminal
+            #     event, so only the unload remains → join returns in < 1 s.
+            #   * cancellation mid-generation: the worker keeps generating (a
+            #     daemon thread cannot be interrupted; this predates LoRA support)
+            #     and we wait for it — the bound equals the class timeout (1200 s),
+            #     so the join can never outlast the input itself.
+            # If the worker is somehow STILL alive after that, we must NOT evict or
+            # reload the pipeline underneath a running thread; instead remember the
+            # thread so _ensure_model refuses the next request until it has ended.
+            thread.join(timeout=1200)
             if thread.is_alive():
-                self._pipeline_dirty = True
-                print("JUGGERNAUT_LORA worker still alive after join timeout -> pipeline marked dirty", flush=True)
+                self._worker_busy = thread
+                print("JUGGERNAUT_LORA worker still alive after join bound -> next request will be refused until it ends", flush=True)
 
 
 
