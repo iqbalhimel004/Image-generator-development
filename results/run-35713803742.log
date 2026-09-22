@@ -1,0 +1,22 @@
+### run 35713803742 · Tue Sep 22 10:03:08 UTC 2026 · # JOB 60: [B] build test -> backup -> deploy (GPU/web idle 600 s -> 300 s) -> stop old containers -> PRE-WARM web GPU pool (scaledown 300 to match the app). Plaintext-password ping removed. A untouched.
+syntax OK
+components=144 dependencies=30 title='Aperture Studio'
+elem_ids: acc_account, acc_advanced, acc_detailer, acc_models, acc_settings, chip_realism, chip_translate, desktop_controls, desktop_output, desktop_workspace, download_original_btn, face_prompt_box, gallery_actions, generate_button, generated_gallery, generation_info_box, hand_prompt_box, hdr_gpu, hdr_model, header_controls, inpaint_button, inpaint_editor, inpaint_help, inpaint_negative_box, inpaint_progress, inpaint_prompt_box, lightbox_open_btn, lora_choice, lora_strength, main_tabs, mm_activate_btn, mm_civitai_key, mm_default_btn, mm_delete_btn, mm_help, mm_hide_btn, mm_kind, mm_manage_help, mm_name, mm_refresh_btn, mm_rollback_btn, mm_save_key_btn, mm_secret, mm_select, mm_stage_btn, mm_status, mm_table, mm_url, mode_radio, negative_box, original_file_link, progress_display, prompt_box, prompt_chips, pw_change_btn, pw_confirm, pw_current, pw_help, pw_new, pw_secret, pw_status, studio_brand, studio_header, wake_gpu
+wiring: [["activate_model", 3, 4], ["apply_aspect_shortcut", 3, 2], ["apply_preset", 4, 9], ["change_password", 4, 5], ["delete_model", 2, 4], ["generate_stream", 27, 3], ["hide_model", 2, 4], ["inpaint_stream", 17, 4], ["js-only", 0, 0], ["js-only", 1, 0], ["prewarm_gpu", 2, 1], ["refresh_lora_choices", 0, 1], ["refresh_mm_select", 0, 1], ["refresh_model_choices", 1, 1], ["refresh_models_table", 0, 2], ["reset_aspect_shortcut", 0, 1], ["reset_aspect_shortcut", 0, 1], ["reset_aspect_shortcut", 0, 1], ["rollback_registry", 1, 4], ["save_civitai_key", 2, 3], ["selected_original_download_both", 0, 2], ["send_original_to_inpaint", 1, 1], ["set_default_model", 2, 4], ["set_session_lora", 2, 0], ["set_session_lora", 2, 0], ["shrink_editor_value", 1, 1], ["stage_model", 4, 4], ["swap_width_height", 3, 3], ["toggle_face_detailer_controls", 1, 2], ["toggle_hand_detailer_controls", 1, 2]]
+new /
+wiring: all baseline handlers unchanged ✓; added: [["activate_model", 3, 4], ["change_password", 4, 5], ["delete_model", 2, 4], ["hide_model", 2, 4], ["js-only", 1, 0], ["prewarm_gpu", 2, 1], ["refresh_lora_choices", 0, 1], ["refresh_mm_select", 0, 1], ["refresh_model_choices", 1, 1], ["refresh_models_table", 0, 2], ["rollback_registry", 1, 4], ["save_civitai_key", 2, 3], ["set_default_model", 2, 4], ["set_session_lora", 2, 0], ["set_session_lora", 2, 0], ["stage_model", 4, 4]]
+UI_BUILD_TEST PASS
+downloaded 1 files from juggernaut-models:/juggernaut_app.py
+  FILE            97  golden/stable-2026-09-22_10-03-28/RESTORE_POINT.txt
+  FILE        267480  golden/stable-2026-09-22_10-03-28/juggernaut_app.py
+✓ App deployed in 1.349s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+stopping ta-01M348PS3XBZA2NKHJNRP8Z46R
+== PRE-WARM web GPU pool (snapshot creation; scaledown must equal GPU_SCALEDOWN_SECONDS in the app) ==
+INDEX: [{"name": "cold1", "size": [768, 1024], "seconds": 121.3}]
+prewarm wall=121s
+done
+### exit=0
