@@ -703,6 +703,13 @@ def write_model_registry_file(data):
         # Keep this container's view identical to the durable one: undo the
         # local replace so a failed commit can never expose an uncommitted state
         # (e.g. an "active" entry the caller then reports as not saved).
+        # Note (Modal docs, "Volume commits and reloads"): Volumes ALSO run
+        # background commits every few seconds and on container shutdown, and
+        # reload() may implicitly commit. So the undo is what makes the durable
+        # end state equal the previous content even if a background commit
+        # already captured the new file; if the undo itself fails (see below)
+        # the new file WILL become durable shortly — hence the explicit
+        # RegistryStateUncertain signal instead of any claim about the state.
         try:
             if backup is not None:
                 shutil.copyfile(backup, tmp)
@@ -5571,8 +5578,11 @@ def web():
 
     def _mm_outputs(status_text, reload=True):
         """Common outputs: status, table, dropdown choices, cleared admin secret.
-        `reload=False` after a RegistryStateUncertain: a Volume reload could
-        implicitly commit the uncommitted local file, so we only read it."""
+        `reload=False` after a RegistryStateUncertain: a Volume reload may
+        implicitly commit the uncommitted local file (SDK docstring), so we only
+        read it. This does NOT make the state safe — Modal's background commits
+        will persist the local file within seconds anyway — it merely avoids
+        making it worse; the admin-facing warning is the real safeguard."""
         names = registry_model_names(reload=reload)
         return (
             status_text,
