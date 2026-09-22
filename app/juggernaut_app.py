@@ -891,6 +891,48 @@ def _check_lora_signature(keys):
 
 @app.function(
     image=web_image,
+    cpu=0.5,
+    memory=512,
+    timeout=120,
+    volumes={"/models": model_volume},
+)
+def remove_model_file(path, kind="checkpoint"):
+    """Model Manager: delete one downloaded file from the models Volume.
+
+    Runs in a container that MOUNTS /models — the web container does not, so a
+    delete attempted there can never see the file (the registry entry vanished
+    but the bytes stayed on the Volume). Containment is enforced HERE, where the
+    paths actually resolve: the file must be a regular file whose real path is
+    inside the real path of LORA_DIR (kind="lora") or MODEL_STAGING_DIR.
+    Returns {"ok": bool, "removed": bool, "message": str}; never raises."""
+    import os
+
+    try:
+        root = os.path.realpath(LORA_DIR if str(kind) == "lora" else MODEL_STAGING_DIR)
+        target = os.path.realpath(str(path or ""))
+        if not path:
+            return {"ok": True, "removed": False, "message": "no file recorded for this entry"}
+        if os.path.islink(path):
+            return {"ok": False, "removed": False, "message": f"refusing to delete a symlink: {path}"}
+        if os.path.commonpath([root, target]) != root or target == root:
+            return {"ok": False, "removed": False, "message": f"file is outside the managed folder, kept: {path}"}
+        try:
+            model_volume.reload()
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_MODELS remove: volume reload skipped: {error!r}", flush=True)
+        if not os.path.isfile(target):
+            return {"ok": True, "removed": False, "message": "file was already gone"}
+        os.remove(target)
+        model_volume.commit()
+        print(f"APERTURE_MODELS removed file {target}", flush=True)
+        return {"ok": True, "removed": True, "message": f"deleted {os.path.basename(target)}"}
+    except Exception as error:  # noqa: BLE001
+        print(f"APERTURE_MODELS remove FAILED path={path!r}: {error!r}", flush=True)
+        return {"ok": False, "removed": False, "message": f"{type(error).__name__}: {str(error)[:200]}"}
+
+
+@app.function(
+    image=web_image,
     cpu=1.0,
     memory=2048,
     timeout=3600,
@@ -6100,28 +6142,18 @@ def web():
             return _mm_outputs(f"❌ Hide **{name}** first; active models cannot be deleted.")
         path = str(entry.get("path") or "")
         removed_file = False
-        # Containment is checked on the RESOLVED path (realpath follows symlinks
-        # and collapses ".."), and the file itself must not be a symlink.
-        # LoRA files live in LORA_DIR; checkpoints in the staging dir.
-        staging_real = _os.path.realpath(LORA_DIR if entry.get("kind") == "lora" else MODEL_STAGING_DIR)
-        path_real = _os.path.realpath(path) if path else ""
-        inside_staging = (
-            bool(path_real)
-            and _os.path.commonpath([staging_real, path_real]) == staging_real
-            and path_real != staging_real
-            and not _os.path.islink(path)
-        )
-        if path and not inside_staging:
-            print(f"APERTURE_MODELS delete: file kept (outside staging): {path!r}", flush=True)
-        if inside_staging:
+        # The web container does NOT mount /models, so the file must be removed by
+        # remove_model_file (a Modal function that mounts the Volume and enforces
+        # containment where the paths really resolve). A refused/failed removal
+        # keeps the registry entry so the admin sees the reason and can retry.
+        if path:
             try:
-                _os.remove(path_real)
-                removed_file = True
-                model_volume.commit()
-            except FileNotFoundError:
-                pass
+                result = remove_model_file.remote(path, entry.get("kind") or "checkpoint")
             except Exception as error:  # noqa: BLE001
-                return _mm_outputs(f"❌ Could not delete the checkpoint file: {error}")
+                return _mm_outputs(f"❌ Could not reach the file-removal job: {error}")
+            if not result.get("ok"):
+                return _mm_outputs(f"❌ File not deleted, entry kept: {result.get('message')}")
+            removed_file = bool(result.get("removed"))
         registry["models"] = [m for m in registry["models"] if m is not entry]
         if registry.get("default") == name:
             registry["default"] = None
