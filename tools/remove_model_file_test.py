@@ -165,6 +165,36 @@ check(
 )
 shutil.rmtree(root)
 
+# 7b - the refresh failed but the file is visible anyway: deleting is still safe,
+#      because the durability check after os.remove does not depend on that first
+#      reload having worked.
+root, staging, loras, target, vol, fn = scenario(reload_fails=1)
+check("reload fails but file is visible -> deleted", fn(target), True, True)
+shutil.rmtree(root)
+
+# 7c - the parent directory itself is gone (isfile() is false for a missing parent)
+root, staging, loras, target, vol, fn = scenario()
+shutil.rmtree(staging)
+check(
+    "parent directory gone, reload fine -> already gone",
+    fn(target),
+    True,
+    False,
+    "already gone",
+)
+shutil.rmtree(root)
+
+root, staging, loras, target, vol, fn = scenario(reload_fails=1)
+shutil.rmtree(staging)
+check(
+    "parent directory gone and reload FAILED -> refuse, keep entry",
+    fn(target),
+    False,
+    False,
+    "real state is unknown",
+)
+shutil.rmtree(root)
+
 # 8 - containment is still enforced
 root, staging, loras, target, vol, fn = scenario()
 outside = os.path.join(root, "escape.safetensors")
