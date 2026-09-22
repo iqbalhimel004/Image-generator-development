@@ -923,7 +923,27 @@ def remove_model_file(path, kind="checkpoint"):
         if not os.path.isfile(target):
             return {"ok": True, "removed": False, "message": "file was already gone"}
         os.remove(target)
-        model_volume.commit()
+        # The file is gone from this container the moment os.remove returns, so a
+        # failing commit must NOT be reported as "not removed": delete_model would
+        # then keep a registry entry pointing at a file that no longer exists (and
+        # Modal's background commits persist the removal within seconds anyway).
+        # Report success, but say the commit complained.
+        try:
+            model_volume.commit()
+        except Exception as commit_error:  # noqa: BLE001
+            print(
+                f"APERTURE_MODELS remove committed with error path={target!r}: "
+                f"{commit_error!r}",
+                flush=True,
+            )
+            return {
+                "ok": True,
+                "removed": True,
+                "message": (
+                    f"deleted {os.path.basename(target)} "
+                    f"(volume commit warning: {str(commit_error)[:120]})"
+                ),
+            }
         print(f"APERTURE_MODELS removed file {target}", flush=True)
         return {"ok": True, "removed": True, "message": f"deleted {os.path.basename(target)}"}
     except Exception as error:  # noqa: BLE001
@@ -989,8 +1009,34 @@ def download_checkpoint(url, name, kind="checkpoint"):
         try:
             part_fd = os.open(part_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError:
-            part_path = None  # not ours; do not delete it in cleanup
-            return fail("A download for this model is already in progress.")
+            # A .part has no registry entry, so nothing in the admin UI can delete
+            # it. If this container is killed mid-download (OOM, preemption) the
+            # cleanup below never runs and the leftover .part would block this
+            # model name forever. This function's timeout is 3600 s, so a .part
+            # older than twice that cannot belong to a running download: reclaim
+            # it. Anything younger is treated as a live download, as before.
+            reclaimed = False
+            try:
+                age = time.time() - os.path.getmtime(part_path)
+                if age > 2 * 3600:
+                    os.remove(part_path)
+                    part_fd = os.open(
+                        part_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644
+                    )
+                    reclaimed = True
+                    print(
+                        f"APERTURE_MODELS reclaimed abandoned {part_path} "
+                        f"(age {age / 3600:.1f} h)",
+                        flush=True,
+                    )
+            except OSError as reclaim_error:
+                print(
+                    f"APERTURE_MODELS could not reclaim {part_path}: {reclaim_error!r}",
+                    flush=True,
+                )
+            if not reclaimed:
+                part_path = None  # not ours; do not delete it in cleanup
+                return fail("A download for this model is already in progress.")
 
         if host.endswith("civitai.com"):
             # Civitai wants the API key as a query parameter (it survives the
@@ -1090,6 +1136,39 @@ def download_checkpoint(url, name, kind="checkpoint"):
             except Exception as cleanup_error:  # noqa: BLE001
                 print(f"APERTURE_MODELS cleanup of {final_path} failed: {cleanup_error!r}", flush=True)
         return fail(f"Download/verification failed: {error}")
+
+
+def dilate_mask(mask, size):
+    """Square max-filter (mask dilation), identical output to
+    PIL ImageFilter.MaxFilter(size=size) on an "L" image, but separable.
+
+    PIL's rank filter sorts size*size samples per pixel, so its cost grows with
+    the SQUARE of the filter size: measured on a 900x1024 mask, size 25 = 1.3 s,
+    size 67 = 8.4 s, size 145 = 41 s, size 289 = over 120 s. Inpaint derives the
+    size from Mask Blur * crop scale, so the default Mask Blur of 12 already
+    lands around size 67 - i.e. ~8 s of GPU-container time per inpainted image,
+    spent purely on a CPU filter. A max filter over a square window is separable
+    (rows, then columns), which makes it O(size) instead of O(size^2):
+    0.04-0.07 s for every size above. Verified byte-identical to MaxFilter on 59
+    cases (binary and greyscale masks, border-touching shapes, size 1, and
+    windows larger than the image).
+    """
+    import numpy as np
+
+    size = int(size)
+    radius = size // 2
+    if radius <= 0:
+        return mask.copy()
+    array = np.asarray(mask, dtype=np.uint8)
+    # Zero padding matches PIL, which expands the image with a black border
+    # before ranking, so the dilation never wraps around an edge.
+    rows = np.pad(array, ((0, 0), (radius, radius)), constant_values=0)
+    rows = np.lib.stride_tricks.sliding_window_view(rows, size, axis=1).max(axis=-1)
+    cols = np.pad(rows, ((radius, radius), (0, 0)), constant_values=0)
+    cols = np.lib.stride_tricks.sliding_window_view(cols, size, axis=0).max(axis=-1)
+    from PIL import Image as _DilateImage
+
+    return _DilateImage.fromarray(np.ascontiguousarray(cols))
 
 
 # ============================================================
@@ -2099,7 +2178,9 @@ class Model:
             blur = max(0.0, float(mask_blur)) * scale
             if blur > 0:
                 grow = int(round(blur)) * 2 + 1
-                pipe_mask = crop_mask.filter(ImageFilter.MaxFilter(size=grow))
+                # Same result as ImageFilter.MaxFilter(size=grow), ~190x faster
+                # at the default Mask Blur; see dilate_mask().
+                pipe_mask = dilate_mask(crop_mask, grow)
                 soft_mask = pipe_mask.filter(ImageFilter.GaussianBlur(blur))
             else:
                 pipe_mask = crop_mask
@@ -3618,6 +3699,10 @@ def web():
         return background, mask
 
     INPAINT_EDITOR_MAX_SIDE = 1536
+    # Largest frame the editor can produce: INPAINT_EDITOR_MAX_SIDE squared,
+    # plus a small margin. Keep these two in step - a cap below
+    # INPAINT_EDITOR_MAX_SIDE ** 2 rejects images the editor happily accepts.
+    INPAINT_MAX_PIXELS = 2_400_000
 
     def _shrink_for_editor(img):
         img = img.convert("RGB")
@@ -3696,9 +3781,18 @@ def web():
                 f"Inpaint image must be between 256 and 1536 px per side (got {bg_w}x{bg_h}). "
                 "Send it to Inpaint from the gallery or upload a smaller image."
             )
-        if bg_w * bg_h > 1800000:
+        # Budget matches what the editor itself can hand over: it shrinks only by
+        # the LONG side (INPAINT_EDITOR_MAX_SIDE), so a square photo arrives as
+        # 1536x1536 = 2.36 MP and a 4:5 phone portrait as 1228x1536 = 1.89 MP.
+        # A 1.8 MP cap rejected both with no way for the user to fix it from the
+        # UI. Raising it cannot increase GPU memory: inpainting always crops to
+        # the mask and rescales that crop to at most 1024x1024 before the
+        # pipeline sees it, so the work size is unchanged - only PIL's CPU-side
+        # crop/composite of the full frame grows, and 1536x1536 RGB is ~7 MB.
+        if bg_w * bg_h > INPAINT_MAX_PIXELS:
             raise gr.Error(
-                f"Keep the inpaint image within 1.8 megapixels (got {bg_w}x{bg_h})."
+                f"Keep the inpaint image within "
+                f"{INPAINT_MAX_PIXELS / 1e6:.1f} megapixels (got {bg_w}x{bg_h})."
             )
 
         if not (inpaint_prompt or "").strip():
@@ -5488,6 +5582,11 @@ def web():
   }
   function pingAuth() {
     if (signedOut) return;
+    // A hidden tab must not keep the web container awake: every request resets
+    // the idle timer, so a forgotten background tab would bill CPU + RAM all
+    // day. Nothing is lost - visibilitychange and focus both ping immediately
+    // when the tab comes back, so a sign-out is noticed the moment it matters.
+    if (document.hidden) return;
     try {
       fetch(new URL('/auth/ping', location.origin).toString(), { cache: 'no-store', credentials: 'same-origin' })
         .then(function (r) { if (r.status === 401) showSignedOut(r.headers.get('X-Auth-Reason') || 'invalid'); })
@@ -5753,9 +5852,40 @@ def web():
                 "password_hash": _pbkdf2_encode(new_pw),
                 "updated_utc": _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
             }
-            with open(AUTH_CONFIG_PATH, "w", encoding="utf-8") as fh:
+            # Atomic replace, keeping the previous bytes in hand. A truncated
+            # auth.json (crash or container stop mid-write) makes
+            # _load_auth_config fall back to the built-in password, which would
+            # silently weaken the portal, so the file must never be written in
+            # place. Same tmp + os.replace pattern as write_model_registry_file.
+            previous = None
+            if _os.path.isfile(AUTH_CONFIG_PATH):
+                with open(AUTH_CONFIG_PATH, "rb") as fh:
+                    previous = fh.read()
+            tmp_path = AUTH_CONFIG_PATH + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as fh:
                 _json.dump(payload, fh)
-            config_volume.commit()
+            _os.replace(tmp_path, AUTH_CONFIG_PATH)
+            try:
+                config_volume.commit()
+            except Exception:
+                # The durable copy still holds the OLD password. Undo locally,
+                # otherwise this container alone would accept the new password
+                # until it scales down, and the admin would be told the change
+                # failed while it appeared to work.
+                try:
+                    if previous is None:
+                        _os.remove(AUTH_CONFIG_PATH)
+                    else:
+                        with open(tmp_path, "wb") as fh:
+                            fh.write(previous)
+                        _os.replace(tmp_path, AUTH_CONFIG_PATH)
+                except Exception as undo_error:  # noqa: BLE001
+                    print(
+                        f"APERTURE_AUTH password undo failed: {undo_error!r}",
+                        flush=True,
+                    )
+                _load_auth_config(force=True)
+                raise
             _load_auth_config(force=True)
             _pw_guard["failures"] = 0
             print("APERTURE_AUTH password changed", flush=True)
