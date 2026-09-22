@@ -916,32 +916,91 @@ def remove_model_file(path, kind="checkpoint"):
             return {"ok": False, "removed": False, "message": f"refusing to delete a symlink: {path}"}
         if os.path.commonpath([root, target]) != root or target == root:
             return {"ok": False, "removed": False, "message": f"file is outside the managed folder, kept: {path}"}
+        # reload() brings the durable state into this container's view; a staged
+        # file committed after this container started is invisible without it.
+        reload_ok = True
         try:
             model_volume.reload()
         except Exception as error:  # noqa: BLE001
-            print(f"APERTURE_MODELS remove: volume reload skipped: {error!r}", flush=True)
+            reload_ok = False
+            print(f"APERTURE_MODELS remove: volume reload FAILED: {error!r}", flush=True)
         if not os.path.isfile(target):
+            if not reload_ok:
+                # A stale view and a genuinely deleted file look identical here.
+                # Claiming "already gone" would make delete_model drop the registry
+                # entry while the file may still exist durably (an orphan nothing in
+                # the UI can reach). Refuse instead; the entry is kept and a retry
+                # on a container with a fresh view resolves it.
+                return {
+                    "ok": False,
+                    "removed": False,
+                    "message": (
+                        "could not refresh the models Volume and the file is not "
+                        "visible here, so its real state is unknown; entry kept - "
+                        "please try Delete again"
+                    ),
+                }
             return {"ok": True, "removed": False, "message": "file was already gone"}
         os.remove(target)
-        # The file is gone from this container the moment os.remove returns, so a
-        # failing commit must NOT be reported as "not removed": delete_model would
-        # then keep a registry entry pointing at a file that no longer exists (and
-        # Modal's background commits persist the removal within seconds anyway).
-        # Report success, but say the commit complained.
+        # os.remove only proves the file left THIS container's mounted view; the
+        # deletion is durable once commit() succeeds. If it does not, do not guess
+        # in either direction - prove the outcome. reload() republishes the durable
+        # state into this container (and per Modal's docs may itself flush the
+        # pending change), so what we see after it IS the durable state.
+        committed = True
+        commit_note = ""
         try:
             model_volume.commit()
         except Exception as commit_error:  # noqa: BLE001
+            commit_note = str(commit_error)[:120]
             print(
-                f"APERTURE_MODELS remove committed with error path={target!r}: "
-                f"{commit_error!r}",
+                f"APERTURE_MODELS remove: commit failed path={target!r}: "
+                f"{commit_error!r}; retrying",
+                flush=True,
+            )
+            try:
+                model_volume.commit()
+            except Exception as retry_error:  # noqa: BLE001
+                committed = False
+                print(
+                    f"APERTURE_MODELS remove: commit retry failed: {retry_error!r}; "
+                    "verifying against the durable state",
+                    flush=True,
+                )
+        if not committed:
+            try:
+                model_volume.reload()
+            except Exception as verify_error:  # noqa: BLE001
+                return {
+                    "ok": False,
+                    "removed": False,
+                    "message": (
+                        f"the file was removed locally but the deletion could not be "
+                        f"confirmed (commit: {commit_note}; verify: "
+                        f"{str(verify_error)[:80]}); entry kept - please try again"
+                    ),
+                }
+            if os.path.isfile(target):
+                return {
+                    "ok": False,
+                    "removed": False,
+                    "message": (
+                        f"the deletion did not persist (commit failed: {commit_note}); "
+                        f"the file is still on the Volume and the entry is kept"
+                    ),
+                }
+            print(
+                f"APERTURE_MODELS removed file {target} "
+                "(commit failed but the durable state confirms the deletion)",
                 flush=True,
             )
             return {
                 "ok": True,
                 "removed": True,
-                "message": (
-                    f"deleted {os.path.basename(target)} "
-                    f"(volume commit warning: {str(commit_error)[:120]})"
+                "message": f"deleted {os.path.basename(target)}",
+                "note": (
+                    f"the first Volume commit reported '{commit_note}', but the "
+                    f"Volume was re-read afterwards and confirms the file is gone"
                 ),
             }
         print(f"APERTURE_MODELS removed file {target}", flush=True)
@@ -1149,9 +1208,9 @@ def dilate_mask(mask, size):
     lands around size 67 - i.e. ~8 s of GPU-container time per inpainted image,
     spent purely on a CPU filter. A max filter over a square window is separable
     (rows, then columns), which makes it O(size) instead of O(size^2):
-    0.04-0.07 s for every size above. Verified byte-identical to MaxFilter on 59
-    cases (binary and greyscale masks, border-touching shapes, size 1, and
-    windows larger than the image).
+    0.04-0.07 s for every size above. tools/dilate_mask_test.py checks 99
+    mask/size combinations (binary and greyscale masks, border-touching shapes,
+    size 1, and windows larger than the image); all are byte-identical.
     """
     import numpy as np
 
@@ -1162,6 +1221,11 @@ def dilate_mask(mask, size):
     array = np.asarray(mask, dtype=np.uint8)
     # Zero padding matches PIL, which expands the image with a black border
     # before ranking, so the dilation never wraps around an edge.
+    # PIL pads by REPLICATING edge pixels (verified: MinFilter on an all-200
+    # image returns 200 at the border, not 0). Zero padding gives the same
+    # result for a MAX filter on uint8: a border window always already contains
+    # the edge pixel the replica copies, and 0 can never raise a maximum. Zero
+    # padding is used here because np.pad's constant mode is the cheaper one.
     rows = np.pad(array, ((0, 0), (radius, radius)), constant_values=0)
     rows = np.lib.stride_tricks.sliding_window_view(rows, size, axis=1).max(axis=-1)
     cols = np.pad(rows, ((radius, radius), (0, 0)), constant_values=0)
@@ -6272,6 +6336,7 @@ def web():
             return _mm_outputs(f"❌ Hide **{name}** first; active models cannot be deleted.")
         path = str(entry.get("path") or "")
         removed_file = False
+        file_note = ""
         # The web container does NOT mount /models, so the file must be removed by
         # remove_model_file (a Modal function that mounts the Volume and enforces
         # containment where the paths really resolve). A refused/failed removal
@@ -6284,6 +6349,11 @@ def web():
             if not result.get("ok"):
                 return _mm_outputs(f"❌ File not deleted, entry kept: {result.get('message')}")
             removed_file = bool(result.get("removed"))
+            # The removal job sets "note" when the outcome was not plain (e.g. the
+            # commit failed and the deletion had to be confirmed against the
+            # durable state). Show it - a non-plain outcome deserves a non-plain
+            # message.
+            file_note = str(result.get("note") or "")
         registry["models"] = [m for m in registry["models"] if m is not entry]
         if registry.get("default") == name:
             registry["default"] = None
@@ -6294,6 +6364,7 @@ def web():
         return _mm_outputs(
             f"✅ **{name}** removed from the registry"
             + (" and its file deleted from the Volume." if removed_file else ".")
+            + (f"\n\nℹ️ {file_note}" if file_note else "")
         )
 
     def rollback_registry(admin_secret):
