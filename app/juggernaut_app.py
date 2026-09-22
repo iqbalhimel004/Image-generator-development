@@ -3198,17 +3198,31 @@ class Model:
         thread.start()
 
 
-        while True:
+        try:
+            while True:
 
-            event = events.get()
+                event = events.get()
 
-            yield event
+                yield event
 
-            if event[0] in (
-                "done",
-                "error",
-            ):
-                break
+                if event[0] in (
+                    "done",
+                    "error",
+                ):
+                    break
+        finally:
+            # Do not let this input finish (normally OR via cancellation) until the
+            # worker's own `finally` has run: it unloads this request's LoRA or
+            # marks the pipeline dirty. Otherwise the next input on this container
+            # could observe the previous request's adapter on the shared
+            # UNet/text encoders. The worker's remaining work after the terminal
+            # event is only the unload, so this join is normally sub-second; the
+            # bound guards against a pathological hang, and on timeout the next
+            # request reloads the checkpoint from disk instead.
+            thread.join(timeout=300)
+            if thread.is_alive():
+                self._pipeline_dirty = True
+                print("JUGGERNAUT_LORA worker still alive after join timeout -> pipeline marked dirty", flush=True)
 
 
 
