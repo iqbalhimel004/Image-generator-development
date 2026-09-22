@@ -88,6 +88,22 @@ def load_model_registry(reload_volume=False):
     return registry
 
 
+def registry_default_model(reload_volume=False):
+    """Name of the model the UI should pre-select: the registry's "default"
+    entry when it names a currently offered model, else DEFAULT_MODEL_NAME."""
+    import json
+
+    registry = load_model_registry(reload_volume=reload_volume)
+    try:
+        with open(MODEL_REGISTRY_PATH, "r", encoding="utf-8") as fh:
+            default = json.load(fh).get("default")
+        if isinstance(default, str) and default in registry:
+            return default
+    except Exception:  # noqa: BLE001  (missing/malformed file → built-in default)
+        pass
+    return DEFAULT_MODEL_NAME
+
+
 # ============================================================
 # BUILD: NMKD UPSCALER
 # ============================================================
@@ -629,6 +645,13 @@ MODEL_MAX_BYTES = 15_000_000_000
 MODEL_REGISTRY_BACKUPS = 5
 
 
+class RegistryStateUncertain(Exception):
+    """Raised by write_model_registry_file when the Volume commit failed AND the
+    local undo also failed: this container's models.json may now differ from the
+    durable copy. Callers must tell the admin explicitly and must not claim any
+    particular state; the admin should run Rollback or re-check the list."""
+
+
 def _model_slug(name):
     import re
     slug = re.sub(r"[^A-Za-z0-9]+", "_", str(name or "")).strip("_")
@@ -661,9 +684,12 @@ def write_model_registry_file(data):
     import time
 
     os.makedirs(os.path.dirname(MODEL_REGISTRY_PATH), exist_ok=True)
+    backup = None
     if os.path.isfile(MODEL_REGISTRY_PATH):
-        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
-        shutil.copyfile(MODEL_REGISTRY_PATH, f"{MODEL_REGISTRY_PATH}.bak-{stamp}")
+        now = time.time()
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + f"-{int((now % 1) * 1_000_000):06d}"
+        backup = f"{MODEL_REGISTRY_PATH}.bak-{stamp}"
+        shutil.copyfile(MODEL_REGISTRY_PATH, backup)
         backups = sorted(glob.glob(f"{MODEL_REGISTRY_PATH}.bak-*"))
         for old in backups[:-MODEL_REGISTRY_BACKUPS]:
             os.remove(old)
@@ -671,7 +697,31 @@ def write_model_registry_file(data):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
     os.replace(tmp, MODEL_REGISTRY_PATH)
-    config_volume.commit()
+    try:
+        config_volume.commit()
+    except Exception as commit_error:
+        # Keep this container's view identical to the durable one: undo the
+        # local replace so a failed commit can never expose an uncommitted state
+        # (e.g. an "active" entry the caller then reports as not saved).
+        # Note (Modal docs, "Volume commits and reloads"): Volumes ALSO run
+        # background commits every few seconds and on container shutdown, and
+        # reload() may implicitly commit. So the undo is what makes the durable
+        # end state equal the previous content even if a background commit
+        # already captured the new file; if the undo itself fails (see below)
+        # the new file WILL become durable shortly — hence the explicit
+        # RegistryStateUncertain signal instead of any claim about the state.
+        try:
+            if backup is not None:
+                shutil.copyfile(backup, tmp)
+                os.replace(tmp, MODEL_REGISTRY_PATH)
+            else:
+                os.remove(MODEL_REGISTRY_PATH)
+        except Exception as undo_error:  # noqa: BLE001
+            print(f"APERTURE_MODELS registry local undo failed: {undo_error!r}", flush=True)
+            raise RegistryStateUncertain(
+                f"commit failed ({commit_error}) and the local undo also failed ({undo_error})"
+            ) from commit_error
+        raise
 
 
 def _validate_download_url(url):
@@ -1225,6 +1275,91 @@ class Model:
     def ready(self):
         """Returns only after Modal container initialization is complete."""
         return True
+
+
+    @modal.method()
+    def test_load(self, model_name, ckpt_path):
+        """Model Manager: load the checkpoint at `ckpt_path` into a throw-away
+        pipeline and render one tiny image to prove it works. Returns a result
+        dict; never raises. Deliberately independent of the registry and of the
+        serving cache (`_model_cache` / `self.pipe`), so an untested model never
+        has to be marked "active" and a failed test cannot disturb the pipeline
+        the next user generation will use. `model_name` is only for logging."""
+        import gc
+        import os
+        import time
+        import torch
+
+        from diffusers import StableDiffusionXLPipeline, DPMSolverMultistepScheduler
+
+        started = time.monotonic()
+        pipe = None
+        try:
+            ckpt_path = os.path.realpath(str(ckpt_path or ""))
+            if os.path.commonpath([ckpt_path, "/models"]) != "/models" or ckpt_path == "/models":
+                raise ValueError("checkpoint path must be on the models Volume")
+            try:
+                model_volume.reload()  # staged after this container started
+            except Exception as error:  # noqa: BLE001
+                print(f"APERTURE_MODELS test_load volume reload skipped: {error!r}", flush=True)
+            if not os.path.isfile(ckpt_path):
+                raise FileNotFoundError(f"checkpoint not found on volume: {ckpt_path}")
+
+            # Free the serving pipeline's VRAM first on 24 GB cards; it is reloaded
+            # lazily by _ensure_model on the next generation (same as an LRU eviction).
+            # The cache tuple AND the serving attributes must both be dropped —
+            # otherwise self.pipe keeps the weights alive and nothing is freed.
+            total_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+            if total_gb < 40:
+                if hasattr(self, "_model_cache"):
+                    for cached in list(self._model_cache):
+                        pipe_e, img_e, _vae_e = self._model_cache.pop(cached)
+                        del pipe_e, img_e, _vae_e
+                        print(f"JUGGERNAUT_MODEL evicted={cached} reason=test_load", flush=True)
+                else:
+                    self._model_cache = {}
+                self.pipe = self.img2img = self.vae_original = None
+                self.current_model_name = None
+                gc.collect()
+                torch.cuda.empty_cache()
+
+            pipe = StableDiffusionXLPipeline.from_single_file(
+                ckpt_path,
+                config="stabilityai/stable-diffusion-xl-base-1.0",
+                torch_dtype=torch.float16,
+                use_safetensors=True,
+            ).to("cuda")
+            pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+                self._scheduler_base_config,
+                algorithm_type="sde-dpmsolver++",
+                use_karras_sigmas=True,
+            )
+            pipe.enable_vae_tiling()
+            generator = torch.Generator(device="cuda").manual_seed(12345)
+            with torch.inference_mode():
+                image = pipe(
+                    prompt="a photo of a red apple on a wooden table",
+                    negative_prompt="blurry",
+                    width=512,
+                    height=512,
+                    num_inference_steps=4,
+                    guidance_scale=3.5,
+                    generator=generator,
+                ).images[0]
+            if image.size != (512, 512):
+                raise RuntimeError(f"unexpected output size {image.size}")
+            seconds = time.monotonic() - started
+            print(f"APERTURE_MODELS test_load ok name={model_name!r} seconds={seconds:.1f}", flush=True)
+            return {"ok": True, "seconds": round(seconds, 1),
+                    "message": f"Loaded and rendered a 512px test image in {seconds:.0f} s."}
+        except Exception as error:  # noqa: BLE001
+            print(f"APERTURE_MODELS test_load FAILED name={model_name!r}: {error!r}", flush=True)
+            return {"ok": False, "seconds": round(time.monotonic() - started, 1),
+                    "message": f"{type(error).__name__}: {str(error)[:300]}"}
+        finally:
+            del pipe
+            gc.collect()
+            torch.cuda.empty_cache()
 
 
     # ========================================================
@@ -1963,19 +2098,25 @@ class Model:
         if not hasattr(self, "_model_ckpt"):
             self._model_ckpt = {}
 
+        def _evict(evict_name, reason):
+            """Drop a cached pipeline AND the serving references to it, so its
+            VRAM is really released before another checkpoint is loaded."""
+            pipe_e, img_e, _vae_e = self._model_cache.pop(evict_name)
+            if evict_name == self.current_model_name:
+                self.pipe = self.img2img = self.vae_original = None
+                self.current_model_name = None
+            del pipe_e, img_e, _vae_e
+            gc.collect()
+            torch.cuda.empty_cache()
+            print(f"JUGGERNAUT_MODEL evicted={evict_name} reason={reason}", flush=True)
+
         ckpt = registry[name]
         if (
             name in self._model_cache
             and name not in MODEL_REGISTRY
             and self._model_ckpt.get(name) != ckpt
         ):
-            pipe_s, img_s, _vae_s = self._model_cache.pop(name)
-            del pipe_s, img_s, _vae_s
-            gc.collect()
-            torch.cuda.empty_cache()
-            print(f"JUGGERNAUT_MODEL evicted={name} reason=path_changed", flush=True)
-            if name == self.current_model_name:
-                self.current_model_name = None
+            _evict(name, "path_changed")
 
         if name == self.current_model_name and name in self._model_cache:
             return
@@ -1989,12 +2130,7 @@ class Model:
             total_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
             max_resident = 2 if total_gb >= 40 else 1
             while len(self._model_cache) >= max_resident:
-                evict = next(iter(self._model_cache))
-                pipe_e, img_e, _vae_e = self._model_cache.pop(evict)
-                del pipe_e, img_e, _vae_e
-                gc.collect()
-                torch.cuda.empty_cache()
-                print(f"JUGGERNAUT_MODEL evicted={evict}", flush=True)
+                _evict(next(iter(self._model_cache)), "lru")
 
             started = time.monotonic()
             pipe = StableDiffusionXLPipeline.from_single_file(
@@ -5426,6 +5562,297 @@ def web():
             return f"❌ Could not save the key: {error}", "", ""
         return message, "", ""
 
+    # ---- Model Manager step 2: test-load / activate / hide / default / delete / rollback ----
+
+    def registry_model_names(reload=True):
+        """Names of all registry (non-built-in) entries, any status, for the admin dropdown."""
+        if reload:
+            try:
+                config_volume.reload()
+            except Exception:  # noqa: BLE001
+                pass
+        return [
+            m.get("name") for m in read_model_registry_file()["models"]
+            if isinstance(m, dict) and isinstance(m.get("name"), str)
+        ]
+
+    def _mm_outputs(status_text, reload=True):
+        """Common outputs: status, table, dropdown choices, cleared admin secret.
+        `reload=False` after a RegistryStateUncertain: a Volume reload may
+        implicitly commit the uncommitted local file (SDK docstring), so we only
+        read it. This does NOT make the state safe — Modal's background commits
+        will persist the local file within seconds anyway — it merely avoids
+        making it worse; the admin-facing warning is the real safeguard."""
+        names = registry_model_names(reload=reload)
+        return (
+            status_text,
+            models_table_markdown() if reload else models_table_markdown_noreload(),
+            gr.update(choices=names, value=(names[0] if names else None)),
+            "",
+        )
+
+    def models_table_markdown_noreload():
+        rows = ["| Model | Status | Size | Added |", "|---|---|---|---|"]
+        for built_in in MODEL_REGISTRY:
+            rows.append(f"| {built_in} | built-in | — | — |")
+        for entry in read_model_registry_file()["models"]:
+            if isinstance(entry, dict):
+                rows.append(f"| {entry.get('name', '?')} | {entry.get('status', '?')} | — | — |")
+        return "\n".join(rows)
+
+    def _registry_write_failed(error, context):
+        """Uniform outputs for a failed registry write. Distinguishes the ordinary
+        case (local file was restored; state == last committed) from the
+        uncertain case (commit AND undo failed) and never claims a state then."""
+        if isinstance(error, RegistryStateUncertain):
+            print(f"APERTURE_MODELS REGISTRY STATE UNCERTAIN ({context}): {error}", flush=True)
+            return _mm_outputs(
+                f"⚠️ **Registry state is UNCERTAIN** ({context}): the Volume commit failed and the "
+                f"local undo also failed — {error}. A model may now appear *active* without having "
+                "been confirmed. Please click **Rollback last change**, then **Refresh list**, "
+                "and check the table before letting anyone generate with a new model.",
+                reload=False,
+            )
+        return _mm_outputs(f"❌ {context}: {error}. Nothing was changed (registry restored).")
+
+    def _find_entry(registry, name):
+        for entry in registry["models"]:
+            if isinstance(entry, dict) and entry.get("name") == name:
+                return entry
+        return None
+
+    def activate_model(name, gpu_choice_value, admin_secret):
+        """Generator: admin check → GPU test-load (same L4 variant the UI uses)
+        → on success mark 'active' (dropdown picks it up on next page load).
+        On failure mark 'failed' and keep the file so the admin can inspect/delete."""
+        error = _admin_ok(admin_secret)
+        if error:
+            yield error, gr.update(), gr.update(), ""
+            return
+        name = (name or "").strip()
+        if not name:
+            yield "❌ Choose a model from the list first.", gr.update(), gr.update(), ""
+            return
+        try:
+            config_volume.reload()
+        except Exception:  # noqa: BLE001
+            pass
+        registry = read_model_registry_file()
+        entry = _find_entry(registry, name)
+        if entry is None:
+            yield f"❌ '{name}' is not in the registry.", gr.update(), gr.update(), ""
+            return
+        if entry.get("status") == "active":
+            yield f"ℹ️ '{name}' is already active.", gr.update(), gr.update(), ""
+            return
+        # "testing" is allowed too: it is what remains if a previous attempt crashed.
+        if entry.get("status") not in ("staged", "hidden", "failed", "testing"):
+            yield f"❌ '{name}' has status '{entry.get('status')}' and cannot be activated.", gr.update(), gr.update(), ""
+            return
+        ckpt_path = str(entry.get("path") or "")
+
+        # State machine: <previous> → "testing" → "active" (pass) | "failed" (fail).
+        # The model is NEVER written as "active" before the GPU test has passed;
+        # "testing" is not offered by load_model_registry, so users cannot select
+        # it, and a crash mid-test leaves "testing" (re-activatable), never "active".
+        previous_status = entry.get("status")
+        entry["status"] = "testing"
+        entry.pop("last_error", None)
+        try:
+            write_model_registry_file(registry)
+        except Exception as error:  # noqa: BLE001
+            yield _registry_write_failed(error, "Could not mark the model as testing")
+            return
+
+        started = _time.monotonic()
+        selected_gpu = GPU_OPTIONS.get(gpu_choice_value, "L4")
+        yield f"⏳ Test-loading **{name}** on {selected_gpu} … (cold start + load can take 1–3 minutes)", gr.update(), gr.update(), ""
+        result = {"ok": False, "message": "no result"}
+        try:
+            worker = Model.with_options(
+                gpu=selected_gpu, max_containers=1, scaledown_window=GPU_SCALEDOWN_SECONDS,
+            )()
+            call = worker.test_load.spawn(name, ckpt_path)
+            while True:
+                try:
+                    result = call.get(timeout=10)
+                    break
+                except TimeoutError:
+                    elapsed = int(_time.monotonic() - started)
+                    if elapsed > 1500:
+                        raise RuntimeError("test-load did not finish within 25 minutes")
+                    yield f"⏳ Test-loading **{name}** … {elapsed} s elapsed", gr.update(), gr.update(), ""
+        except Exception as error:  # noqa: BLE001
+            result = {"ok": False, "message": f"{type(error).__name__}: {str(error)[:300]}"}
+
+        # Re-read: the registry may have been changed meanwhile (all admin
+        # mutations share one Gradio queue, but the download job runs elsewhere).
+        try:
+            config_volume.reload()
+        except Exception:  # noqa: BLE001
+            pass
+        registry = read_model_registry_file()
+        entry = _find_entry(registry, name)
+        if entry is None:
+            print(f"APERTURE_MODELS activation aborted: entry {name!r} disappeared during test", flush=True)
+            yield _mm_outputs(
+                f"⚠️ **{name}** was removed from the registry while the test ran "
+                f"(test result: {'pass' if result.get('ok') else 'fail'}). Nothing was recorded."
+            )
+            return
+        if entry.get("status") != "testing":
+            print(f"APERTURE_MODELS activation aborted: entry {name!r} changed to {entry.get('status')!r} during test", flush=True)
+            yield _mm_outputs(
+                f"⚠️ **{name}** changed to status *{entry.get('status')}* while the test ran; "
+                "its state was left as is."
+            )
+            return
+        if result.get("ok"):
+            entry["status"] = "active"
+            entry["tested_utc"] = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())
+            entry.pop("last_error", None)
+        else:
+            entry["status"] = "hidden" if previous_status == "hidden" else "failed"
+            entry["last_error"] = str(result.get("message", ""))[:300]
+        try:
+            write_model_registry_file(registry)
+        except RegistryStateUncertain as error:
+            # Commit AND local undo failed: do NOT claim "testing" — the local file
+            # may hold the unconfirmed result. Tell the admin plainly.
+            yield _registry_write_failed(
+                error, f"Test finished ({'pass' if result.get('ok') else 'fail'}) but saving the result failed"
+            )
+            return
+        except Exception as error:  # noqa: BLE001
+            # Ordinary failure: write_model_registry_file restored the local file,
+            # so the registry really still says "testing" → not selectable; retry later.
+            yield (f"❌ Test finished ({'pass' if result.get('ok') else 'fail'}) but the registry "
+                   f"could not be saved: {error}. The model stays in *testing*; try again.",) + _mm_outputs("")[1:]
+            return
+        if result.get("ok"):
+            print(f"APERTURE_MODELS activated name={name!r}", flush=True)
+            yield _mm_outputs(
+                f"✅ **{name}** passed ({result.get('seconds', '?')} s) and is now **active**. "
+                "Reload the page to see it in the Model dropdown."
+            )
+        else:
+            print(f"APERTURE_MODELS activation FAILED name={name!r}: {result.get('message')}", flush=True)
+            yield _mm_outputs(
+                f"❌ **{name}** failed the test-load and was marked *{entry['status']}*: {result.get('message')}"
+            )
+
+    def hide_model(name, admin_secret):
+        error = _admin_ok(admin_secret)
+        if error:
+            return error, gr.update(), gr.update(), ""
+        name = (name or "").strip()
+        registry = read_model_registry_file()
+        entry = _find_entry(registry, name)
+        if entry is None:
+            return _mm_outputs(f"❌ '{name}' is not in the registry.")
+        if entry.get("status") != "active":
+            return _mm_outputs(f"ℹ️ '{name}' is not active (status: {entry.get('status')}).")
+        entry["status"] = "hidden"
+        if registry.get("default") == name:
+            registry["default"] = None
+        try:
+            write_model_registry_file(registry)
+        except Exception as error:  # noqa: BLE001
+            return _registry_write_failed(error, "Could not update the registry")
+        return _mm_outputs(f"✅ **{name}** hidden. It stays on the Volume and can be re-activated.")
+
+    def set_default_model(name, admin_secret):
+        error = _admin_ok(admin_secret)
+        if error:
+            return error, gr.update(), gr.update(), ""
+        name = (name or "").strip()
+        registry = read_model_registry_file()
+        if name in MODEL_REGISTRY:
+            registry["default"] = None if name == DEFAULT_MODEL_NAME else name
+        else:
+            entry = _find_entry(registry, name)
+            if entry is None or entry.get("status") != "active":
+                return _mm_outputs(f"❌ Only an *active* model can be the default ('{name}' is not).")
+            registry["default"] = name
+        try:
+            write_model_registry_file(registry)
+        except Exception as error:  # noqa: BLE001
+            return _registry_write_failed(error, "Could not update the registry")
+        return _mm_outputs(f"✅ Default model is now **{name}** (applies on next page load).")
+
+    def delete_model(name, admin_secret):
+        """Remove a non-active registry entry and its staged checkpoint file."""
+        error = _admin_ok(admin_secret)
+        if error:
+            return error, gr.update(), gr.update(), ""
+        name = (name or "").strip()
+        registry = read_model_registry_file()
+        entry = _find_entry(registry, name)
+        if entry is None:
+            return _mm_outputs(f"❌ '{name}' is not in the registry.")
+        if entry.get("status") == "active":
+            return _mm_outputs(f"❌ Hide **{name}** first; active models cannot be deleted.")
+        path = str(entry.get("path") or "")
+        removed_file = False
+        # Containment is checked on the RESOLVED path (realpath follows symlinks
+        # and collapses ".."), and the file itself must not be a symlink.
+        staging_real = _os.path.realpath(MODEL_STAGING_DIR)
+        path_real = _os.path.realpath(path) if path else ""
+        inside_staging = (
+            bool(path_real)
+            and _os.path.commonpath([staging_real, path_real]) == staging_real
+            and path_real != staging_real
+            and not _os.path.islink(path)
+        )
+        if path and not inside_staging:
+            print(f"APERTURE_MODELS delete: file kept (outside staging): {path!r}", flush=True)
+        if inside_staging:
+            try:
+                _os.remove(path_real)
+                removed_file = True
+                model_volume.commit()
+            except FileNotFoundError:
+                pass
+            except Exception as error:  # noqa: BLE001
+                return _mm_outputs(f"❌ Could not delete the checkpoint file: {error}")
+        registry["models"] = [m for m in registry["models"] if m is not entry]
+        if registry.get("default") == name:
+            registry["default"] = None
+        try:
+            write_model_registry_file(registry)
+        except Exception as error:  # noqa: BLE001
+            return _registry_write_failed(error, "Checkpoint file handled but the registry could not be saved")
+        return _mm_outputs(
+            f"✅ **{name}** removed from the registry"
+            + (" and its file deleted from the Volume." if removed_file else ".")
+        )
+
+    def rollback_registry(admin_secret):
+        """Restore the newest models.json backup (written before every change)."""
+        import glob as _glob
+        import shutil as _shutil
+
+        error = _admin_ok(admin_secret)
+        if error:
+            return error, gr.update(), gr.update(), ""
+        try:
+            config_volume.reload()
+        except Exception:  # noqa: BLE001
+            pass
+        backups = sorted(_glob.glob(f"{MODEL_REGISTRY_PATH}.bak-*"))
+        if not backups:
+            return _mm_outputs("ℹ️ No registry backup exists yet.")
+        newest = backups[-1]
+        try:
+            _shutil.copyfile(newest, MODEL_REGISTRY_PATH + ".tmp")
+            _os.replace(MODEL_REGISTRY_PATH + ".tmp", MODEL_REGISTRY_PATH)
+            _os.remove(newest)  # consumed, so a second rollback goes one step further back
+            config_volume.commit()
+        except Exception as error:  # noqa: BLE001
+            return _mm_outputs(f"⚠️ Rollback failed: {error}. Registry state may be uncertain — "
+                               "click Refresh list and check the table.", reload=False)
+        return _mm_outputs(f"✅ Registry restored from backup `{_os.path.basename(newest)}`.")
+
 
     STUDIO_THEME = gr.themes.Base(
         primary_hue=gr.themes.colors.amber,
@@ -5948,6 +6375,26 @@ def web():
                             type="password", elem_id="mm_civitai_key", scale=3,
                         )
                         mm_save_key_btn = gr.Button("Save key", size="sm", elem_id="mm_save_key_btn")
+                    gr.Markdown(
+                        "**Manage a registered model.** *Test & activate* loads it on the GPU and "
+                        "renders a small test image; only a passing model becomes selectable. "
+                        "*Rollback* restores the registry to its state before the last change.",
+                        elem_id="mm_manage_help",
+                    )
+                    with gr.Row():
+                        _mm_names = registry_model_names()
+                        mm_select = gr.Dropdown(
+                            choices=_mm_names, value=(_mm_names[0] if _mm_names else None),
+                            label="Registered model", elem_id="mm_select", scale=3,
+                        )
+                        mm_activate_btn = gr.Button(
+                            "Test & activate", size="sm", variant="primary", elem_id="mm_activate_btn",
+                        )
+                    with gr.Row():
+                        mm_hide_btn = gr.Button("Hide", size="sm", elem_id="mm_hide_btn")
+                        mm_default_btn = gr.Button("Set as default", size="sm", elem_id="mm_default_btn")
+                        mm_delete_btn = gr.Button("Delete (non-active)", size="sm", elem_id="mm_delete_btn")
+                        mm_rollback_btn = gr.Button("Rollback last change", size="sm", elem_id="mm_rollback_btn")
 
             # ============================ RIGHT: results ============================
             with gr.Column(scale=7, elem_id="desktop_output"):
@@ -6213,9 +6660,11 @@ def web():
         )
 
         def refresh_model_choices(current_value):
-            """Page-open hook: pick up models registered since this container started."""
+            """Page-open hook: pick up models registered since this container started
+            and pre-select the admin-chosen default (falls back to the built-in)."""
             choices = list(load_model_registry(reload_volume=True).keys())
-            value = current_value if current_value in choices else DEFAULT_MODEL_NAME
+            default = registry_default_model()
+            value = default if default in choices else DEFAULT_MODEL_NAME
             return gr.update(choices=choices, value=value)
 
         demo.load(
@@ -6232,13 +6681,17 @@ def web():
             queue=False,
         )
 
-        # Model Manager: its own queue (concurrency_limit=1) so a long download
-        # never blocks the Generate/Inpaint queues.
+        # Model Manager: EVERY handler that writes /config/models.json or the
+        # Civitai key runs on ONE shared queue ("model_manager", limit 1), so
+        # registry mutations are serialized and never overlap each other or a
+        # running download/test. It is separate from the Generate/Inpaint queues,
+        # so a long download never blocks users. Read-only refresh stays unqueued.
+        _MM_QUEUE = {"concurrency_limit": 1, "concurrency_id": "model_manager"}
         mm_stage_btn.click(
             fn=stage_model,
             inputs=[mm_url, mm_name, mm_secret],
             outputs=[mm_status, mm_table, mm_secret],
-            concurrency_limit=1,
+            **_MM_QUEUE,
         )
         mm_refresh_btn.click(
             fn=refresh_models_table,
@@ -6250,7 +6703,37 @@ def web():
             fn=save_civitai_key,
             inputs=[mm_civitai_key, mm_secret],
             outputs=[mm_status, mm_civitai_key, mm_secret],
-            queue=False,
+            **_MM_QUEUE,
+        )
+        mm_activate_btn.click(
+            fn=activate_model,
+            inputs=[mm_select, gpu_choice, mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
+            **_MM_QUEUE,
+        )
+        mm_hide_btn.click(
+            fn=hide_model,
+            inputs=[mm_select, mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
+            **_MM_QUEUE,
+        )
+        mm_default_btn.click(
+            fn=set_default_model,
+            inputs=[mm_select, mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
+            **_MM_QUEUE,
+        )
+        mm_delete_btn.click(
+            fn=delete_model,
+            inputs=[mm_select, mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
+            **_MM_QUEUE,
+        )
+        mm_rollback_btn.click(
+            fn=rollback_registry,
+            inputs=[mm_secret],
+            outputs=[mm_status, mm_table, mm_select, mm_secret],
+            **_MM_QUEUE,
         )
 
         demo.queue(
