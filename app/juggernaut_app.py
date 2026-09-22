@@ -1219,13 +1219,13 @@ def dilate_mask(mask, size):
     if radius <= 0:
         return mask.copy()
     array = np.asarray(mask, dtype=np.uint8)
-    # Zero padding matches PIL, which expands the image with a black border
-    # before ranking, so the dilation never wraps around an edge.
-    # PIL pads by REPLICATING edge pixels (verified: MinFilter on an all-200
-    # image returns 200 at the border, not 0). Zero padding gives the same
-    # result for a MAX filter on uint8: a border window always already contains
-    # the edge pixel the replica copies, and 0 can never raise a maximum. Zero
-    # padding is used here because np.pad's constant mode is the cheaper one.
+    # Padding stops the dilation wrapping around an edge. PIL pads by
+    # REPLICATING edge pixels, not with black (verified: MinFilter on an
+    # all-200 image returns 200 at the border, not 0). Zero padding is used
+    # here and is exactly equivalent for a MAX filter on uint8: a clipped
+    # border window already contains the very edge pixel the replica would
+    # copy, and 0 can never raise a maximum. This holds in both separable
+    # passes and for every odd size, including windows larger than the image.
     rows = np.pad(array, ((0, 0), (radius, radius)), constant_values=0)
     rows = np.lib.stride_tricks.sliding_window_view(rows, size, axis=1).max(axis=-1)
     cols = np.pad(rows, ((radius, radius), (0, 0)), constant_values=0)
