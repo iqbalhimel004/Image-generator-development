@@ -44,3 +44,10 @@ Thus, do not claim independent admin authentication merely because `admin.json` 
 - The existing Modal A credentials `MODAL_A_TOKEN_ID` and `MODAL_A_TOKEN_SECRET` remain separate. Only the bootstrap action's **initialization step** receives plaintext A password/secret environment values; build/static validation steps receive neither.
 - This PR stays Draft and must not be merged until latest expanded CI finishes successfully, PR files and workflow are rechecked, and the user explicitly approves merging. **Do not trigger the bootstrap** until repository secrets are provisioned and independent A-write permission is obtained.
 - The A `gemini-api-key` Modal Secret and optional fp16-fixed VAE have NOT been provisioned. A web deployment remains blocked.
+
+## 2026-10-09 offline bootstrap regression tests
+- Draft PR #24 includes `migration/test_modal_a_bootstrap_offline.py`, importing the REAL initialization body under a mock Modal module and synthetic, non-production secrets.
+- [Run 37843923529](https://github.com/iqbalhimel004/Image-generator-development/actions/runs/37843923529) was **SUCCESS**: Python compilation, offline bootstrap tests, A-only source generation, and secret-scoping static checks passed.
+- Tests cover successful fresh initialization, separate salted web/admin hashes, absence of plaintext passwords in config files, `0600` permissions, exact readiness marker, model registry, re-initialization rejection without changes, partial config refusal, malformed hash rejection and invalid credential rejection.
+- The test does not authenticate with Modal or perform a real network/Volume commit. No claim of live runtime validation or delivery of the deployed A application is made.
+- Next human prerequisite: create secure GitHub repository secrets `MODAL_A_WEB_PASSWORD` and `MODAL_A_ADMIN_SECRET` *out-of-band*, not in chat or workflow input. Do not create a Modal A config Volume, deploy, or merge this Draft until separately authorized.
