@@ -28,3 +28,11 @@ Thus, do not claim independent admin authentication merely because `admin.json` 
 - GitHub preparatory draft PR allowed.
 - Modal A configuration writes, Secret creation, bootstrap execution and web deployment **not yet authorized**.
 - Modal B strictly **read-only and unchanged**.
+
+## Draft implementation added after initial review
+- `migration/build_modal_a_app.py` generates an **isolated A-only source** from the exact pinned B-version source. It fails if the production source SHA changes or any expected patch anchor is missing. A uses a different Modal app name and does not expose B's Cloudflare hostname.
+- A login now fails closed if auth config is missing/unreadable, and the admin-secret verification reads `/config/admin.json`; the original in `app/` is never modified. This generator must pass syntax/build tests before deployment.
+- `.github/workflows/modal-a-config-static.yml` compiles the scripts, generates isolated source, and checks patch invariants without any Modal credentials. Its **CI run must be observed SUCCESS** before approval for merge.
+- `.github/workflows/modal-a-config-bootstrap.yml` is explicitly manual, requires typed approval, checks A's Volume owner and absence of prior A config before creating a Volume, and expects independent GitHub Actions Secrets `MODAL_A_WEB_PASSWORD` and `MODAL_A_ADMIN_SECRET`. Neither password may go into workflow inputs or logs. Its existence in the Draft PR **does not authorize its execution**.
+- Bootstrap credentials are consumed from GitHub Actions environment by `modal.Secret.from_local_environ`; verify compatible Modal SDK semantics in runtime before approving execution. There is intentionally no automatic deployment in the bootstrap workflow.
+- A application still needs an A-only deployment workflow, A `gemini-api-key` Secret, and VAE setup. Do not expose the A app URL until auth checks pass.
