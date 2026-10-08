@@ -43,6 +43,8 @@ jobs:
           assert 'admin_secret, _load_admin_hash()' in s
           assert 'ADMIN_SECRET_HASH = ""' in s
           assert 'UI_PASSWORD = ""' in s
+          assert 'bootstrap.ready' in s
+          assert 'modal-a-ready-v1' in s
           print('A_CONFIG_STATIC_GENERATION_PASS')
           PY
       - name: Static GitHub Actions secret scoping and bootstrap guard test
@@ -60,6 +62,8 @@ jobs:
           assert w.count('secrets.MODAL_A_ADMIN_SECRET') == 1
           assert 'MODAL_A_BOOTSTRAP_IDENTITY_PASS' in w
           assert 'config_volume.commit()' in p
+          assert 'READY_MARKER' in p
+          assert 'bootstrap.ready' in p
           assert 'config_volume = modal.Volume.from_name(' in p
           assert 'config_volume.commit()' in p
           assert '"admin_secret_hash": password_hash(admin_secret)' in p
