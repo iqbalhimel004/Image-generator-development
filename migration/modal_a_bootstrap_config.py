@@ -40,7 +40,8 @@ EXPECTED_REGISTRY = {
         },
     ],
 }
-FILES = ("auth.json", "admin.json", "models.json", "session.key")
+FILES = ("auth.json", "admin.json", "models.json", "session.key", "bootstrap.ready")
+READY_MARKER = b"modal-a-ready-v1\n"
 
 
 def password_hash(value):
@@ -126,7 +127,8 @@ def initialize():
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
 
-    config_volume.commit()
+    # Validate locally BEFORE the readiness marker or durable commit. A web
+    # app checks this marker and denies ALL logins until complete.
     if json.loads((CONFIG_DIR / "models.json").read_text()) != EXPECTED_REGISTRY:
         raise RuntimeError("Registry readback mismatch")
     if not verify_password(web_password, json.loads(
@@ -137,6 +139,15 @@ def initialize():
         (CONFIG_DIR / "admin.json").read_text()
     )["admin_secret_hash"]):
         raise RuntimeError("Admin readback validation mismatch")
+    if (CONFIG_DIR / "session.key").read_bytes().strip() != session:
+        raise RuntimeError("Session key readback mismatch")
+    ready = CONFIG_DIR / "bootstrap.ready"
+    fd = os.open(str(ready), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(READY_MARKER)
+    config_volume.commit()
+    if ready.read_bytes() != READY_MARKER:
+        raise RuntimeError("Readiness marker readback mismatch")
     print("MODAL_A_CONFIG_BOOTSTRAP_COMPLETE=YES", flush=True)
     print("MODAL_A_AUTH_HASHED=YES; ADMIN_HASHED=YES; REGISTRY_ENTRIES=2", flush=True)
 
