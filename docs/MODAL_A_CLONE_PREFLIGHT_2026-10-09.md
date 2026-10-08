@@ -89,3 +89,32 @@ Document exact A deployment URL, app version, file hashes, status of tests, inde
 - Existing app code includes legacy built-in authentication fallback logic. Do not serve A publicly until authentication is independently established and validated.
 - Some application image dependencies remain unpinned. A fresh build and GPU snapshot may expose compatibility failures, so keep all changes on A and verify before announcing success.
 - Read-only inspection alone cannot confirm A's separate $30 credit entitlement, GPU capacity, completed download integrity, or end-to-end feature parity.
+
+## 2026-10-09 verified checksum and registry addendum — SUCCESS
+
+Evidence: [manual read-only source manifest run 37829108537](https://github.com/iqbalhimel004/Image-generator-development/actions/runs/37829108537), successful job 113489523996; workflow code at GitHub main `4b8d4df90b266720771bca1bcb6232a339b8370a`. Runtime was 10m46s. Both profile identity guards PASSED.
+
+| File (profile) | Exact bytes | Measured SHA-256 |
+| --- | ---: | --- |
+| A `juggernautXL_ragnarokBy.safetensors` | 7,105,350,162 | `dd08fa32f98d05a2443ca1419e46df1575a0811f6e3b246d9dd47ff20f5eb66a` |
+| B `juggernautXL_ragnarokBy.safetensors` | 7,105,350,162 | `dd08fa32f98d05a2443ca1419e46df1575a0811f6e3b246d9dd47ff20f5eb66a` |
+| B `loras/Detail_Tweaker_XL.safetensors` | 228,452,344 | `0d9bd1b873a7863e128b4672e3e245838858f71469a3cec58123c16c06f83bd7` |
+| B `juggernaut_app.py` | 277,910 | `0b87310b1717f753ab2b39e940ee03efbb1cbbaa76d52b58ec42d9ce741dec76` |
+| GitHub `app/juggernaut_app.py` | 277,910 (prior inventory) | `0b87310b1717f753ab2b39e940ee03efbb1cbbaa76d52b58ec42d9ce741dec76` |
+
+**Confirmed:** A's Juggernaut already exactly matches B and also matches the public Hugging Face file SHA-256. Keep A's existing file: do not re-download it. GitHub source is byte-identical to the source stored in B's model Volume. Planningo's public `add-detail-xl.safetensors` SHA-256 equals B's Detail Tweaker XL LoRA; the original filename may differ when installed at `loras/Detail_Tweaker_XL.safetensors`.
+
+**Critical model registry evidence:** B's `models.json`, sanitized to non-secret metadata, reports exactly:
+- active checkpoint `RealVisXL V5.0 Lightning` at `/models/checkpoints/staging/RealVisXL_V5_0_Lightning.safetensors`
+- active LoRA `Detail Tweaker XL` at `/models/loras/Detail_Tweaker_XL.safetensors`
+
+The Lightning checkpoint is not among the three built-in entries; **its path was not inventoried in the earlier run**, so its existence, size and checksum remain UNVERIFIED. Do NOT silently omit it from the clone. Investigate B's `/checkpoints/staging` read-only, and confirm exact variant before downloading on A. `SG161222/RealVisXL_V5.0_Lightning` has a public `RealVisXL_V5.0_Lightning_fp16.safetensors` with SHA-256 `fabcadd9330dcc4f9702063428d40b9d4d07168d8acefc819b8d1d9db466b3ec`, but this is not proven identical to B's active registered checkpoint.
+
+Public upstream exact candidate hashes (independent of B full-file hashes):
+- RealVisXL V5.0 FP16: `6a35a7855770ae9820a3c931d4964c3817b6d9e3c6f9c4dabb5b3a94e5643b80` from `SG161222/RealVisXL_V5.0`;
+- CyberRealistic XL V10 FP16: `fd5e870b5bbce4bddeb64f4bb8e49c57f84ab793c0262a503f0123be435e667d` from `cyberdelia/CyberRealisticXL`;
+- Detail Tweaker XL: `0d9bd1b873a7863e128b4672e3e245838858f71469a3cec58123c16c06f83bd7` from `Planningo/detail-tweaker-XL`.
+
+Use pinned URLs, published digests and safe atomic install-to-A workflow. Verify all B variants that matter before claiming exact parity. The optional `full_b_model_hashes` input was **false** in run 37829108537; do not represent the B RealVisXL/CyberRealistic full-file hashes as measured.
+
+No Modal account mutation was performed by the manifest workflow.
