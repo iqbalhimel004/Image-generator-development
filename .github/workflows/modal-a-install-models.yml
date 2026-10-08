@@ -2,6 +2,11 @@ name: Modal A Models Installer (MANUAL WRITE - A ONLY)
 
 on:
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type INSTALL_TO_IQBALHIMEL004 to authorize Modal A model writes'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -24,6 +29,14 @@ jobs:
           python-version: '3.11'
       - name: Install Modal
         run: python3 -m pip install --quiet "modal==1.5.5"
+      - name: Explicit user confirmation gate
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          if [ "$CONFIRMATION" != 'INSTALL_TO_IQBALHIMEL004' ]; then
+            echo '::error::Explicit Modal A installation confirmation missing'
+            exit 1
+          fi
       - name: Prepare A-only profile and verify identity before any writes
         shell: bash
         run: |
