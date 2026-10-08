@@ -66,6 +66,21 @@ def make_source():
         'PUBLIC_PROXY_HOSTS = ("image.iqbalsir.tech",)',
         'PUBLIC_PROXY_HOSTS = ()  # A must never impersonate production B domain')
     code = substitute_once(code,
+        '    _auth_state = {"checked": 0.0, "mtime": None, "user": UI_USER, "hash": None}',
+        '    _auth_state = {"checked": 0.0, "mtime": None, "user": UI_USER, "hash": None}')
+    # Only A checks a committed bootstrap-ready marker. Incomplete bootstrap
+    # or a missing/invalid marker always denies login and admin changes.
+    code = substitute_once(code,
+        '    def _check_login(username, password):\n        _load_auth_config()',
+        '    def _check_login(username, password):\n'
+        '        try:\n'
+        '            with open("/config/bootstrap.ready", "rb") as readiness:\n'
+        '                if readiness.read() != b"modal-a-ready-v1\\\\n":\n'
+        '                    return False\n'
+        '        except (OSError, ValueError):\n'
+        '            return False\n'
+        '        _load_auth_config()')
+    code = substitute_once(code,
         '        return secrets.compare_digest(password, UI_PASSWORD)',
         '        return False  # A: missing/unreadable auth.json always denies login')
     code = substitute_once(code,
