@@ -118,3 +118,14 @@ Public upstream exact candidate hashes (independent of B full-file hashes):
 Use pinned URLs, published digests and safe atomic install-to-A workflow. Verify all B variants that matter before claiming exact parity. The optional `full_b_model_hashes` input was **false** in run 37829108537; do not represent the B RealVisXL/CyberRealistic full-file hashes as measured.
 
 No Modal account mutation was performed by the manifest workflow.
+
+## 2026-10-09 Modal A model installation outcome — SUCCESS (verified run)
+
+- Evidence: [GitHub Actions run 37838559501](https://github.com/iqbalhimel004/Image-generator-development/actions/runs/37838559501), job `113521811355`, event `workflow_dispatch`; `status=completed`, `conclusion=success`, source main `464c7e507dc14b7b664f71e4534d6d7cd6ed9e6e`.
+- Profile/Volume pre-write owner gate `MODAL_A_IDENTITY_PASS`; original Juggernaut `A_JUGGERNAUT_VERIFIED_AND_RETAINED`, no re-download.
+- Exact `A_MODEL_VERIFIED_AND_COMMITTED` for **all four** new artifacts: `checkpoints/RealVisXL_V5.0_fp16.safetensors`, `checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors`, `checkpoints/staging/RealVisXL_V5_0_Lightning.safetensors`, and `loras/Detail_Tweaker_XL.safetensors`.
+- `MODAL_A_MODEL_INSTALL_COMPLETE=YES`; run elapsed ~10 minutes 20 seconds; SHA-256 validation and explicit A Volume commit for each model are enforced by the verified installer source. The runner did not use B tokens, and did not execute B writes or app deployment.
+- The earlier attempt, [run 37837529551](https://github.com/iqbalhimel004/Image-generator-development/actions/runs/37837529551), failed before import due a literal `\\n` inside a Python `except` statement. PR #23 fixed the syntax and added no-Modal PR CI; [CI run 37838064940](https://github.com/iqbalhimel004/Image-generator-development/actions/runs/37838064940) passed before this successful install.
+- **Not yet completed:** A `aperture-config` Volume; A independent `auth.json` and session key; A `models.json` entries for Lightning and LoRA; A `gemini-api-key` Secret; A fixed fp16 VAE directory; A functional deployment and end-to-end generation tests. A's existing ADetailer face/hand models were previously inventoried, but entire 7-file B directory parity remains unverified.
+- **Deployment security hold:** The existing web source uses `modal.Secret.from_name("gemini-api-key")` for both translator and web, and `config_volume = modal.Volume.from_name("aperture-config", create_if_missing=True)`. Its auth code falls back to a source-defined built-in password if `/config/auth.json` is missing/unreadable. **Do not deploy A or publish its URL before an independently provisioned hashed login record is verified.** Avoid sharing plaintext passwords or API keys in GitHub logs, workflow inputs, repository files, or chat.
+- Production Cloudflare hostname `image.iqbalsir.tech` continues to belong to B; never repoint or redeploy B as part of A setup.
