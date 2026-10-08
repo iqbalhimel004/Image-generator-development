@@ -19,11 +19,6 @@ jobs:
   bootstrap:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
-      MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
-      MODAL_A_WEB_PASSWORD: ${{ secrets.MODAL_A_WEB_PASSWORD }}
-      MODAL_A_ADMIN_SECRET: ${{ secrets.MODAL_A_ADMIN_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -44,16 +39,15 @@ jobs:
           python3 -m py_compile migration/modal_a_bootstrap_config.py migration/build_modal_a_app.py
           python3 migration/build_modal_a_app.py /tmp/modal_a_generated.py
           python3 -m py_compile /tmp/modal_a_generated.py
-      - name: Validate A-only secrets and workspace identity
+      - name: Validate A-only credentials and workspace identity
+        env:
+          MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
+          MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
           if [ -z "${MODAL_A_TOKEN_ID:-}" ] || [ -z "${MODAL_A_TOKEN_SECRET:-}" ]; then
             echo "::error::Missing A Modal token"
-            exit 1
-          fi
-          if [ -z "${MODAL_A_WEB_PASSWORD:-}" ] || [ -z "${MODAL_A_ADMIN_SECRET:-}" ]; then
-            echo "::error::Missing independent A login or administrator secret"
             exit 1
           fi
           python3 -m pip install --quiet "modal==1.5.5"
@@ -80,8 +74,18 @@ jobs:
           print("MODAL_A_BOOTSTRAP_IDENTITY_PASS")
           PY
       - name: Initialize A-only hashes, registry and session key
+        env:
+          MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
+          MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
+          MODAL_A_WEB_PASSWORD: ${{ secrets.MODAL_A_WEB_PASSWORD }}
+          MODAL_A_ADMIN_SECRET: ${{ secrets.MODAL_A_ADMIN_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
           export MODAL_PROFILE=account-a
+          if [ -z "${MODAL_A_WEB_PASSWORD:-}" ] || [ -z "${MODAL_A_ADMIN_SECRET:-}" ]; then
+            echo "::error::Required new Modal A password/administrator GitHub Secrets not configured"
+            exit 1
+          fi
+          test "$(modal profile current)" = account-a
           modal run --env main migration/modal_a_bootstrap_config.py
