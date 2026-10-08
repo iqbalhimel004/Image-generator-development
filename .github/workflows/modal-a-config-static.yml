@@ -1,0 +1,42 @@
+name: Modal A Configuration Source Safety (NO MODAL ACCESS)
+
+on:
+  pull_request:
+    paths:
+      - "migration/build_modal_a_app.py"
+      - "migration/modal_a_bootstrap_config.py"
+      - "migration/MODAL_A_CONFIG_BOOTSTRAP_REVIEW.md"
+      - ".github/workflows/modal-a-config-static.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile A-only scripts without Modal access
+        run: |
+          python3 -m py_compile migration/build_modal_a_app.py migration/modal_a_bootstrap_config.py
+      - name: Generate and syntax-check isolated A application
+        run: |
+          python3 migration/build_modal_a_app.py /tmp/modal_a_generated.py
+          python3 -m py_compile /tmp/modal_a_generated.py
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+          s = Path('/tmp/modal_a_generated.py').read_text()
+          t = ast.parse(s)
+          assert 'image.iqbalsir.tech' not in s
+          assert 'return False  # A: missing/unreadable auth.json always denies login' in s
+          assert s.count('_load_admin_hash()') == 3
+          assert 'create_if_missing=False' in s
+          assert not any('MODAL_B_TOKEN' in x for x in s.splitlines())
+          print('A_CONFIG_STATIC_GENERATION_PASS')
+          PY
