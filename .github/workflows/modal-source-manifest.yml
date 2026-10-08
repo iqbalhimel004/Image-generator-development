@@ -1,0 +1,58 @@
+name: Modal A/B Source Manifest (READ ONLY)
+
+on:
+  workflow_dispatch:
+    inputs:
+      full_b_model_hashes:
+        description: "Hash both additional B checkpoints (13.9 GB extra read)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modal-a-b-source-manifest-readonly
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
+      MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
+      MODAL_B_TOKEN_ID: ${{ secrets.MODAL_B_TOKEN_ID }}
+      MODAL_B_TOKEN_SECRET: ${{ secrets.MODAL_B_TOKEN_SECRET }}
+      FULL_B_MODEL_HASHES: ${{ inputs.full_b_model_hashes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Modal CLI
+        run: python3 -m pip install --quiet "modal==1.5.5"
+      - name: Validate credentials and prepare local profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          for key in MODAL_A_TOKEN_ID MODAL_A_TOKEN_SECRET MODAL_B_TOKEN_ID MODAL_B_TOKEN_SECRET; do
+            if [ -z "${!key:-}" ]; then
+              echo "::error::Missing required Actions secret: $key"
+              exit 1
+            fi
+          done
+          umask 077
+          python3 tools/setup_profiles.py account-a
+          chmod 600 "$HOME/.modal.toml"
+      - name: Inspect account A without mutation
+        run: |
+          export MODAL_PROFILE=account-a
+          python3 audit/read_only_manifest.py account-a
+      - name: Inspect account B without mutation
+        run: |
+          export MODAL_PROFILE=account-b
+          python3 audit/read_only_manifest.py account-b
+      - name: Local source checksum
+        run: sha256sum app/juggernaut_app.py
