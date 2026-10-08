@@ -4,6 +4,7 @@ All writes are restricted to the pre-existing A 'juggernaut-models' Volume.
 No credentials or access to Modal B. Requires a separate approved Actions run.
 """
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -137,7 +138,7 @@ def download_with_range_retry(url, temp, expected_bytes):
                     start = response.headers.get("Content-Range", "").split(" ", 1)[-1].split("-", 1)[0]
                     if start != str(size):
                         raise RuntimeError("Unexpected Content-Range")
-                with open(temp, "ab" if size else "xb") as handle:
+                with open(temp, "ab" if os.path.isfile(temp) else "xb") as handle:
                     while True:
                         chunk = response.read(CHUNK)
                         if not chunk:
@@ -149,7 +150,7 @@ def download_with_range_retry(url, temp, expected_bytes):
             if size == expected_bytes:
                 return
             print("DOWNLOAD_SHORT_RESPONSE retrying", flush=True)
-        except (TimeoutError, ConnectionError, OSError, urllib.error.URLError) as error:
+        except (TimeoutError, ConnectionError, OSError, urllib.error.URLError,\n                http.client.IncompleteRead) as error:
             # Only a bounded network/IO retry. Incomplete content is never
             # committed to the Volume as a completed model.
             print("DOWNLOAD_RETRY attempt=" + str(attempt + 1)
