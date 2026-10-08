@@ -75,7 +75,7 @@ def make_source():
         '    def _check_login(username, password):\n'
         '        try:\n'
         '            with open("/config/bootstrap.ready", "rb") as readiness:\n'
-        '                if readiness.read() != b"modal-a-ready-v1\\\\n":\n'
+        '                if readiness.read() != b"modal-a-ready-v1\\n":\n'
         '                    return False\n'
         '        except (OSError, ValueError):\n'
         '            return False\n'
