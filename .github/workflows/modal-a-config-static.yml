@@ -45,6 +45,12 @@ jobs:
           assert 'UI_PASSWORD = ""' in s
           assert 'bootstrap.ready' in s
           assert 'modal-a-ready-v1' in s
+          import ast as _ast
+          marker_bytes = [node.value for node in _ast.walk(t)
+                          if isinstance(node, _ast.Constant)
+                          and isinstance(node.value, bytes)
+                          and node.value.startswith(b'modal-a-ready-v1')]
+          assert marker_bytes == [b'modal-a-ready-v1\\n'], marker_bytes
           print('A_CONFIG_STATIC_GENERATION_PASS')
           PY
       - name: Static GitHub Actions secret scoping and bootstrap guard test
