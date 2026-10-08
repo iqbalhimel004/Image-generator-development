@@ -1,0 +1,48 @@
+name: Modal B Staging Parity (READ ONLY)
+
+on:
+  workflow_dispatch:
+    inputs:
+      hash_b_builtins:
+        description: "Also stream-hash RealVisXL and CyberRealistic (13.9 GB additional reads)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modal-b-staging-readonly
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MODAL_B_TOKEN_ID: ${{ secrets.MODAL_B_TOKEN_ID }}
+      MODAL_B_TOKEN_SECRET: ${{ secrets.MODAL_B_TOKEN_SECRET }}
+      HASH_B_BUILTINS: ${{ inputs.hash_b_builtins }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Modal CLI
+        run: python3 -m pip install --quiet "modal==1.5.5"
+      - name: Configure B-only temporary credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${MODAL_B_TOKEN_ID:-}" ] || [ -z "${MODAL_B_TOKEN_SECRET:-}" ]; then
+            echo "::error::Missing B credentials"; exit 1
+          fi
+          umask 077
+          mkdir -p "$HOME"
+          python3 -c 'import os,pathlib; f=pathlib.Path.home()/".modal.toml"; f.write_text("[account-b]\\nactive = true\\ntoken_id = "+__import__("json").dumps(os.environ["MODAL_B_TOKEN_ID"])+"\\ntoken_secret = "+__import__("json").dumps(os.environ["MODAL_B_TOKEN_SECRET"])+"\\n")'
+          chmod 600 "$HOME/.modal.toml"
+      - name: Inspect B model paths and optional checksums
+        run: |
+          export MODAL_PROFILE=account-b
+          python3 audit/read_only_b_staging.py
