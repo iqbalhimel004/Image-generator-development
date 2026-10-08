@@ -82,9 +82,8 @@ def make_source():
         raise RuntimeError("B production domain still present in A source")
     if 'secrets.compare_digest(password, UI_PASSWORD)' in code:
         raise RuntimeError("Source-defined login fallback remains")
-    if code.count("ADMIN_SECRET_HASH") != 1 or code.count("UI_PASSWORD") != 3:
-        # UI_PASSWORD in its declaration, previous explanatory comment,
-        # and historical comments only; any extra ref is a blocker.
+    if code.count("ADMIN_SECRET_HASH") != 1 or code.count("UI_PASSWORD") != 2:
+        # UI_PASSWORD remains only in its empty declaration and one legacy\n        # comment; a third reference means an unsafe fallback may remain.
         raise RuntimeError("Unexpected legacy authentication references")
     tree = ast.parse(code, filename="modal_a_generated.py")
     names = {n.targets[0].id: n.value.value for n in tree.body
