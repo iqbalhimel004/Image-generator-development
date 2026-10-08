@@ -7,6 +7,7 @@ on:
       - "migration/modal_a_bootstrap_config.py"
       - "migration/MODAL_A_CONFIG_BOOTSTRAP_REVIEW.md"
       - ".github/workflows/modal-a-config-static.yml"
+      - ".github/workflows/modal-a-config-bootstrap.yml"
   workflow_dispatch:
 
 permissions:
@@ -38,5 +39,30 @@ jobs:
           assert s.count('_load_admin_hash()') == 3
           assert 'create_if_missing=False' in s
           assert not any('MODAL_B_TOKEN' in x for x in s.splitlines())
+          assert 'def _load_admin_hash():' in s
+          assert 'admin_secret, _load_admin_hash()' in s
+          assert 'ADMIN_SECRET_HASH = ""' in s
+          assert 'UI_PASSWORD = ""' in s
           print('A_CONFIG_STATIC_GENERATION_PASS')
+          PY
+      - name: Static GitHub Actions secret scoping and bootstrap guard test
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          w = Path('.github/workflows/modal-a-config-bootstrap.yml').read_text()
+          p = Path('migration/modal_a_bootstrap_config.py').read_text()
+          assert '  workflow_dispatch:' in w
+          assert 'BOOTSTRAP_IQBALHIMEL004' in w
+          assert 'MODAL_B_TOKEN' not in w
+          assert '  pull_request:' not in w and '  push:' not in w
+          assert '\\n    env:\\n' not in w, 'Job-level secret exposure forbidden'
+          assert w.count('secrets.MODAL_A_WEB_PASSWORD') == 1
+          assert w.count('secrets.MODAL_A_ADMIN_SECRET') == 1
+          assert 'MODAL_A_BOOTSTRAP_IDENTITY_PASS' in w
+          assert 'config_volume.commit()' in p
+          assert 'config_volume = modal.Volume.from_name(' in p
+          assert 'config_volume.commit()' in p
+          assert '"admin_secret_hash": password_hash(admin_secret)' in p
+          assert 'config_volume.commit()' in p
+          print('A_BOOTSTRAP_GUARDS_STATIC_PASS')
           PY
