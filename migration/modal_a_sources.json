@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "purpose": "Approved-source manifest for Modal A only; does not authorize execution.",
+  "target": {
+    "profile": "account-a",
+    "workspace": "iqbalhimel004",
+    "environment": "main",
+    "volume": "juggernaut-models"
+  },
+  "source_production": {
+    "workspace": "iqbal-himel018",
+    "policy": "NO WRITE / NO DEPLOY / NO DELETE"
+  },
+  "retain_existing": {
+    "path": "juggernautXL_ragnarokBy.safetensors",
+    "bytes": 7105350162,
+    "sha256": "dd08fa32f98d05a2443ca1419e46df1575a0811f6e3b246d9dd47ff20f5eb66a"
+  },
+  "downloads": [
+    {
+      "repo": "SG161222/RealVisXL_V5.0",
+      "filename": "RealVisXL_V5.0_fp16.safetensors",
+      "destination": "checkpoints/RealVisXL_V5.0_fp16.safetensors",
+      "bytes": 6938065488,
+      "sha256": "6a35a7855770ae9820a3c931d4964c3817b6d9e3c6f9c4dabb5b3a94e5643b80"
+    },
+    {
+      "repo": "cyberdelia/CyberRealisticXL",
+      "filename": "CyberRealisticXLPlay_V10.0_FP16.safetensors",
+      "destination": "checkpoints/CyberRealisticXLPlay_V10.0_FP16.safetensors",
+      "bytes": 6938041288,
+      "sha256": "fd5e870b5bbce4bddeb64f4bb8e49c57f84ab793c0262a503f0123be435e667d"
+    },
+    {
+      "repo": "SG161222/RealVisXL_V5.0_Lightning",
+      "filename": "RealVisXL_V5.0_Lightning_fp16.safetensors",
+      "destination": "checkpoints/staging/RealVisXL_V5_0_Lightning.safetensors",
+      "bytes": 6938065512,
+      "sha256": "fabcadd9330dcc4f9702063428d40b9d4d07168d8acefc819b8d1d9db466b3ec"
+    },
+    {
+      "repo": "Planningo/detail-tweaker-XL",
+      "filename": "add-detail-xl.safetensors",
+      "destination": "loras/Detail_Tweaker_XL.safetensors",
+      "bytes": 228452344,
+      "sha256": "0d9bd1b873a7863e128b4672e3e245838858f71469a3cec58123c16c06f83bd7"
+    }
+  ],
+  "pending": [
+    "VAE config and weights exact revision verification",
+    "ADetailer asset parity",
+    "Modal A authentication secrets and config volume",
+    "No production deployment until successful model validation"
+  ]
+}
