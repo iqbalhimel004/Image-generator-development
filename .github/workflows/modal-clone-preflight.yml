@@ -1,0 +1,85 @@
+name: Modal A/B Clone Preflight (READ ONLY)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aperture-clone-preflight-readonly
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    name: Inspect source B and destination A without writes
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Modal CLI
+        run: python3 -m pip install --quiet modal
+
+      - name: Validate existing credentials and build temporary profiles
+        env:
+          MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
+          MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
+          MODAL_B_TOKEN_ID: ${{ secrets.MODAL_B_TOKEN_ID }}
+          MODAL_B_TOKEN_SECRET: ${{ secrets.MODAL_B_TOKEN_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in MODAL_A_TOKEN_ID MODAL_A_TOKEN_SECRET MODAL_B_TOKEN_ID MODAL_B_TOKEN_SECRET; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+          umask 077
+          python3 tools/setup_profiles.py account-b
+          chmod 600 "$HOME/.modal.toml"
+
+      - name: Inspect Modal A and B (read-only, main environment)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'READ_ONLY=YES; NO_DEPLOY=YES; NO_DELETE=YES; NO_UPLOAD=YES'
+          for profile in account-a account-b; do
+            export MODAL_PROFILE="$profile"
+            echo "::group::Profile $profile — deployed apps"
+            modal profile current
+            modal app list --env main --json
+            echo '::endgroup::'
+            echo "::group::Profile $profile — latest application history"
+            if ! modal app history --env main --json juggernaut-ragnarok-web; then
+              echo "::notice::Cannot read app history for $profile; check whether the app exists."
+            fi
+            echo '::endgroup::'
+
+            echo "::group::Profile $profile — volumes"
+            modal volume list --env main --json
+            echo '::endgroup::'
+
+            echo "::group::Profile $profile — secret names ONLY (no values)"
+            modal secret list --env main --json
+            echo '::endgroup::'
+
+            for spec in 'juggernaut-models:/' 'juggernaut-models:/checkpoints' 'juggernaut-models:/loras' 'juggernaut-models:/adetailer' 'aperture-config:/' 'juggernaut-backups:/' 'juggernaut-backups:/golden'; do
+              volume="${spec%%:*}"
+              directory="${spec#*:}"
+              echo "::group::Profile $profile — $volume:$directory (names/sizes only)"
+              if ! modal volume ls --env main --json "$volume" "$directory"; then
+                echo "::notice::Cannot list $volume:$directory for profile $profile (absent or inaccessible); investigate before clone."
+              fi
+              echo '::endgroup::'
+            done
+          done
+          echo 'READ_ONLY_PREFLIGHT_FINISHED=YES'
+          echo 'ACCOUNT_WORKSPACE_IDENTITY_MUST_BE_INDEPENDENTLY_CONFIRMED_BEFORE_ANY_MUTATION=YES'
