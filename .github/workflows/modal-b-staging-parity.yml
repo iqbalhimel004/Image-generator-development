@@ -40,7 +40,7 @@ jobs:
           fi
           umask 077
           mkdir -p "$HOME"
-          python3 -c 'import os,pathlib; f=pathlib.Path.home()/".modal.toml"; f.write_text("[account-b]\\nactive = true\\ntoken_id = "+__import__("json").dumps(os.environ["MODAL_B_TOKEN_ID"])+"\\ntoken_secret = "+__import__("json").dumps(os.environ["MODAL_B_TOKEN_SECRET"])+"\\n")'
+          python3 tools/setup_profiles.py account-b
           chmod 600 "$HOME/.modal.toml"
       - name: Inspect B model paths and optional checksums
         run: |
