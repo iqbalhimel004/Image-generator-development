@@ -57,6 +57,11 @@ jobs:
             modal profile current
             modal app list --env main --json
             echo '::endgroup::'
+            echo "::group::Profile $profile — latest application history"
+            if ! modal app history --env main --json juggernaut-ragnarok-web; then
+              echo "::notice::Cannot read app history for $profile; check whether the app exists."
+            fi
+            echo '::endgroup::'
 
             echo "::group::Profile $profile — volumes"
             modal volume list --env main --json
@@ -66,7 +71,7 @@ jobs:
             modal secret list --env main --json
             echo '::endgroup::'
 
-            for spec in 'juggernaut-models:/' 'juggernaut-models:/checkpoints' 'juggernaut-models:/loras' 'aperture-config:/' 'juggernaut-backups:/' 'juggernaut-backups:/golden'; do
+            for spec in 'juggernaut-models:/' 'juggernaut-models:/checkpoints' 'juggernaut-models:/loras' 'juggernaut-models:/adetailer' 'aperture-config:/' 'juggernaut-backups:/' 'juggernaut-backups:/golden'; do
               volume="${spec%%:*}"
               directory="${spec#*:}"
               echo "::group::Profile $profile — $volume:$directory (names/sizes only)"
