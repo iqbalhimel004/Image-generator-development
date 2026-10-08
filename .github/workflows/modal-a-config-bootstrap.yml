@@ -1,0 +1,87 @@
+name: Modal A Secure Config Bootstrap (MANUAL WRITE - A ONLY)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type BOOTSTRAP_IQBALHIMEL004 to initialize NEW A config"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modal-a-config-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
+      MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
+      MODAL_A_WEB_PASSWORD: ${{ secrets.MODAL_A_WEB_PASSWORD }}
+      MODAL_A_ADMIN_SECRET: ${{ secrets.MODAL_A_ADMIN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate explicit independent A-only consent
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRMATION" != "BOOTSTRAP_IQBALHIMEL004" ]; then
+            echo "::error::A bootstrap approval string missing"
+            exit 1
+          fi
+      - name: Static local validation before using Modal credentials
+        run: |
+          python3 -m py_compile migration/modal_a_bootstrap_config.py migration/build_modal_a_app.py
+          python3 migration/build_modal_a_app.py /tmp/modal_a_generated.py
+          python3 -m py_compile /tmp/modal_a_generated.py
+      - name: Validate A-only secrets and workspace identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${MODAL_A_TOKEN_ID:-}" ] || [ -z "${MODAL_A_TOKEN_SECRET:-}" ]; then
+            echo "::error::Missing A Modal token"
+            exit 1
+          fi
+          if [ -z "${MODAL_A_WEB_PASSWORD:-}" ] || [ -z "${MODAL_A_ADMIN_SECRET:-}" ]; then
+            echo "::error::Missing independent A login or administrator secret"
+            exit 1
+          fi
+          python3 -m pip install --quiet "modal==1.5.5"
+          umask 077
+          python3 tools/setup_profiles.py account-a
+          export MODAL_PROFILE=account-a
+          test "$(modal profile current)" = account-a
+          python3 - <<'PY'
+          import json,subprocess
+          def cli(*args):
+              return json.loads(subprocess.check_output(['modal',*args], text=True))
+          v=cli('volume','list','--env','main','--json')
+          m=[x for x in v if x.get('name')=='juggernaut-models']
+          if len(m)!=1 or m[0].get('created_by')!='iqbalhimel004':
+              raise SystemExit("A Volume owner guard failed")
+          a=cli('app','list','--env','main','--json')
+          if any(x.get('description')=='juggernaut-ragnarok-web' for x in a):
+              raise SystemExit("Unexpected A production app already exists")
+          c=[x for x in v if x.get('name')=='aperture-config']
+          if c and (len(c)!=1 or c[0].get('created_by')!='iqbalhimel004'):
+              raise SystemExit("A config Volume ownership guard failed")
+          if c:
+              raise SystemExit("A config Volume already exists; manual review required")
+          print("MODAL_A_BOOTSTRAP_IDENTITY_PASS")
+          PY
+      - name: Initialize A-only hashes, registry and session key
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MODAL_PROFILE=account-a
+          modal run --env main migration/modal_a_bootstrap_config.py
