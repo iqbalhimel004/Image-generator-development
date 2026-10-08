@@ -5,6 +5,7 @@ on:
     paths:
       - "migration/build_modal_a_app.py"
       - "migration/modal_a_bootstrap_config.py"
+      - "migration/test_modal_a_bootstrap_offline.py"
       - "migration/MODAL_A_CONFIG_BOOTSTRAP_REVIEW.md"
       - ".github/workflows/modal-a-config-static.yml"
       - ".github/workflows/modal-a-config-bootstrap.yml"
@@ -25,6 +26,9 @@ jobs:
       - name: Compile A-only scripts without Modal access
         run: |
           python3 -m py_compile migration/build_modal_a_app.py migration/modal_a_bootstrap_config.py
+      - name: Offline bootstrap logic tests (fake Modal, no credentials)
+        run: |
+          python3 -m unittest discover -s migration -p "test_modal_a_bootstrap_offline.py" -v
       - name: Generate and syntax-check isolated A application
         run: |
           python3 migration/build_modal_a_app.py /tmp/modal_a_generated.py
