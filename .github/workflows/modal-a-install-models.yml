@@ -37,6 +37,10 @@ jobs:
             echo '::error::Explicit Modal A installation confirmation missing'
             exit 1
           fi
+      - name: Static Python compilation preflight (no Modal access)
+        run: |
+          python3 -m py_compile migration/modal_a_install_models.py
+          python3 -m json.tool migration/modal_a_sources.json > /dev/null
       - name: Prepare A-only profile and verify identity before any writes
         shell: bash
         run: |
