@@ -1,0 +1,42 @@
+name: Modal A Installer Syntax Check (NO MODAL ACCESS)
+
+on:
+  pull_request:
+    paths:
+      - "migration/modal_a_install_models.py"
+      - "migration/modal_a_sources.json"
+      - ".github/workflows/modal-a-installer-syntax.yml"
+      - ".github/workflows/modal-a-install-models.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Python without importing or executing installer
+        run: |
+          python3 -m py_compile migration/modal_a_install_models.py
+      - name: Validate manifest JSON and fixed Modal A target
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          item = json.loads(Path('migration/modal_a_sources.json').read_text())
+          assert item['schema_version'] == 1
+          assert item['target'] == {
+              'profile': 'account-a',
+              'workspace': 'iqbalhimel004',
+              'environment': 'main',
+              'volume': 'juggernaut-models',
+          }
+          assert len(item['downloads']) == 4
+          print('INSTALLER_STATIC_CHECKS_PASS')
+          PY

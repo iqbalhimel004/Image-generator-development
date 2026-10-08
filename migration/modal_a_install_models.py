@@ -150,7 +150,8 @@ def download_with_range_retry(url, temp, expected_bytes):
             if size == expected_bytes:
                 return
             print("DOWNLOAD_SHORT_RESPONSE retrying", flush=True)
-        except (TimeoutError, ConnectionError, OSError, urllib.error.URLError,\n                http.client.IncompleteRead) as error:
+        except (TimeoutError, ConnectionError, OSError, urllib.error.URLError,
+                http.client.IncompleteRead) as error:
             # Only a bounded network/IO retry. Incomplete content is never
             # committed to the Volume as a completed model.
             print("DOWNLOAD_RETRY attempt=" + str(attempt + 1)
