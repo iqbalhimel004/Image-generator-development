@@ -1,0 +1,43 @@
+name: Modal A Audit Static Safety (NO MODAL ACCESS)
+
+on:
+  pull_request:
+    paths:
+      - "audit/read_only_a_post_bootstrap.py"
+      - "audit/test_read_only_a_post_bootstrap.py"
+      - ".github/workflows/modal-a-post-bootstrap-audit.yml"
+      - ".github/workflows/modal-a-post-bootstrap-static.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run synthetic A-only audit regression tests
+        run: python3 -m unittest discover -s audit -p "test_read_only_a_post_bootstrap.py" -v
+      - name: Compile and audit read-only boundaries
+        run: |
+          python3 -m py_compile audit/read_only_a_post_bootstrap.py
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path('audit/read_only_a_post_bootstrap.py').read_text()
+          w=Path('.github/workflows/modal-a-post-bootstrap-audit.yml').read_text()
+          assert 'account-b' not in a and 'MODAL_B_TOKEN' not in w
+          assert 'MODAL_A_TOKEN_ID' in w and 'MODAL_A_TOKEN_SECRET' in w
+          assert "if: github.ref == 'refs/heads/main'" in w
+          assert '  workflow_dispatch:' in w and '  push:' not in w
+          assert 'modal deploy' not in w and 'modal run' not in w
+          assert 'create_if_missing=False' in a
+          assert 'read_file(' in a and 'listdir(' in a
+          for token in ('write_file(', '.commit(', '.remove(', '.delete('):
+              assert token not in a
+          print('MODAL_A_AUDIT_STATIC_SAFETY_PASS=YES')
+          PY
