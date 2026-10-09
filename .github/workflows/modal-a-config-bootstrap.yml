@@ -70,8 +70,9 @@ jobs:
           c=[x for x in v if x.get('name')=='aperture-config']
           if c and (len(c)!=1 or c[0].get('created_by')!='iqbalhimel004'):
               raise SystemExit("A config Volume ownership guard failed")
-          if c:
-              raise SystemExit("A config Volume already exists; manual review required")
+          # First failed run may have created this empty A-owned Volume.
+          # Actual root emptiness is enforced inside the mounted Volume by
+          # migration/modal_a_bootstrap_config.py, before ANY file write.
           print("MODAL_A_BOOTSTRAP_IDENTITY_PASS")
           PY
       - name: Initialize A-only hashes, registry and session key

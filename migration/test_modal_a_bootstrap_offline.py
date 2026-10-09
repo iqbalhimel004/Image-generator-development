@@ -73,6 +73,7 @@ class ModalABootstrapTests(unittest.TestCase):
         self.volume = FakeVolume()
         self.module = load_bootstrap(self.volume)
         self.module.CONFIG_DIR = Path(self.temp.name) / "config"
+        self.module.CONFIG_DIR.mkdir()
 
     def invoke(self, web=None, admin=None):
         with patch.dict(os.environ, {
@@ -103,6 +104,23 @@ class ModalABootstrapTests(unittest.TestCase):
             self.assertNotIn(self.WEB.encode(), data)
             self.assertNotIn(self.ADMIN.encode(), data)
 
+    def test_modal_symlinked_mount_is_accepted(self):
+        root = self.module.CONFIG_DIR
+        actual = Path(self.temp.name) / "volume_mount"
+        actual.mkdir()
+        root.rmdir()
+        root.symlink_to(actual, target_is_directory=True)
+        self.invoke()
+        self.assertEqual(self.volume.commits, 1)
+        self.assertEqual((actual / "bootstrap.ready").read_bytes(), self.module.READY_MARKER)
+
+    def test_unknown_root_file_blocks_any_write(self):
+        (self.module.CONFIG_DIR / "unrelated.txt").write_text("keep")
+        with self.assertRaisesRegex(RuntimeError, "already initialized"):
+            self.invoke()
+        self.assertEqual(self.volume.commits, 0)
+        self.assertEqual((self.module.CONFIG_DIR / "unrelated.txt").read_text(), "keep")
+
     def test_duplicate_initialization_refuses_to_write(self):
         self.invoke()
         snapshot = {p.name: p.read_bytes() for p in self.module.CONFIG_DIR.iterdir()}
@@ -112,7 +130,6 @@ class ModalABootstrapTests(unittest.TestCase):
         self.assertEqual(snapshot, {p.name: p.read_bytes() for p in self.module.CONFIG_DIR.iterdir()})
 
     def test_partial_configuration_never_gets_marker(self):
-        self.module.CONFIG_DIR.mkdir()
         (self.module.CONFIG_DIR / "auth.json").write_text("partial")
         with self.assertRaisesRegex(RuntimeError, "already initialized"):
             self.invoke()
@@ -132,7 +149,7 @@ class ModalABootstrapTests(unittest.TestCase):
             with self.subTest(web=web[:4], admin=admin[:4]):
                 with self.assertRaises(RuntimeError):
                     self.invoke(web, admin)
-                self.assertFalse(self.module.CONFIG_DIR.exists())
+                self.assertEqual(list(self.module.CONFIG_DIR.iterdir()), [])
                 self.assertEqual(self.volume.commits, 0)
 
     def test_hash_verification_rejects_malformed_values(self):

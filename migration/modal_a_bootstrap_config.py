@@ -91,11 +91,12 @@ def initialize():
     if secrets.compare_digest(web_password, admin_secret):
         raise RuntimeError("Web password and admin secret must differ")
 
-    # Fresh-only policy avoids overwriting any existing account-local config.
-    if CONFIG_DIR.is_symlink():
-        raise RuntimeError("Config mount is symlinked")
-    existing = [name for name in FILES if (CONFIG_DIR / name).exists()
-                or (CONFIG_DIR / name).is_symlink()]
+    # Modal can expose the configured Volume mount as a symlink. A symlinked
+    # /config is normal; only reject an absent/broken mount or ANY existing
+    # content inside the verified A-only Volume. Never overwrite unknown files.
+    if not CONFIG_DIR.is_dir():
+        raise RuntimeError("A config Volume mount missing or unavailable")
+    existing = [entry.name for entry in CONFIG_DIR.iterdir()]
     if existing:
         raise RuntimeError("A config already initialized or partial; refusing overwrite")
 
