@@ -42,5 +42,17 @@ jobs:
           assert 'gemini-api-key' in d
           assert 'modal deploy --env main /tmp/aperture_modal_a_generated.py' in d
           assert 'app/juggernaut_app.py' not in d
+          assert '  push:' not in d and '  pull_request:' not in d
+          assert "export MODAL_PROFILE=account-a" in d
+          assert "test \"$(modal profile current)\" = account-a" in d
+          generated=Path('/tmp/generated-a.py').read_text()
+          assert 'APP_NAME = "aperture-studio-modal-a"' in generated
+          assert "UI_PASSWORD = \"\"" in generated
+          assert "ADMIN_SECRET_HASH = \"\"" in generated
+          assert 'image.iqbalsir.tech' not in generated
+          assert generated.count('required_keys=["GEMINI_API_KEY"]') == 2
+          assert 'bootstrap.ready' in generated
+          assert 'return False  # A: missing/unreadable auth.json always denies login' in generated
+          assert 'admin_secret, _load_admin_hash()' in generated
           print('MODAL_A_LAUNCH_STATIC_PASS=YES')
           PY
