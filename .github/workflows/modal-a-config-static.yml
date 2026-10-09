@@ -1,0 +1,83 @@
+name: Modal A Configuration Source Safety (NO MODAL ACCESS)
+
+on:
+  pull_request:
+    paths:
+      - "migration/build_modal_a_app.py"
+      - "migration/modal_a_bootstrap_config.py"
+      - "migration/test_modal_a_bootstrap_offline.py"
+      - "migration/MODAL_A_CONFIG_BOOTSTRAP_REVIEW.md"
+      - ".github/workflows/modal-a-config-static.yml"
+      - ".github/workflows/modal-a-config-bootstrap.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile A-only scripts without Modal access
+        run: |
+          python3 -m py_compile migration/build_modal_a_app.py migration/modal_a_bootstrap_config.py
+      - name: Offline bootstrap logic tests (fake Modal, no credentials)
+        run: |
+          python3 -m unittest discover -s migration -p "test_modal_a_bootstrap_offline.py" -v
+      - name: Generate and syntax-check isolated A application
+        run: |
+          python3 migration/build_modal_a_app.py /tmp/modal_a_generated.py
+          python3 -m py_compile /tmp/modal_a_generated.py
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+          s = Path('/tmp/modal_a_generated.py').read_text()
+          t = ast.parse(s)
+          assert 'image.iqbalsir.tech' not in s
+          assert 'return False  # A: missing/unreadable auth.json always denies login' in s
+          assert s.count('_load_admin_hash()') == 3
+          assert 'create_if_missing=False' in s
+          assert not any('MODAL_B_TOKEN' in x for x in s.splitlines())
+          assert 'def _load_admin_hash():' in s
+          assert 'admin_secret, _load_admin_hash()' in s
+          assert 'ADMIN_SECRET_HASH = ""' in s
+          assert 'UI_PASSWORD = ""' in s
+          assert 'bootstrap.ready' in s
+          assert 'modal-a-ready-v1' in s
+          import ast as _ast
+          marker_bytes = [node.value for node in _ast.walk(t)
+                          if isinstance(node, _ast.Constant)
+                          and isinstance(node.value, bytes)
+                          and node.value.startswith(b'modal-a-ready-v1')]
+          assert marker_bytes == [b'modal-a-ready-v1' + bytes([10])], marker_bytes
+          print('A_CONFIG_STATIC_GENERATION_PASS')
+          PY
+      - name: Static GitHub Actions secret scoping and bootstrap guard test
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          w = Path('.github/workflows/modal-a-config-bootstrap.yml').read_text()
+          p = Path('migration/modal_a_bootstrap_config.py').read_text()
+          assert '  workflow_dispatch:' in w
+          assert 'BOOTSTRAP_IQBALHIMEL004' in w
+          assert "if: github.ref == 'refs/heads/main'" in w
+          assert 'MODAL_B_TOKEN' not in w
+          assert '  pull_request:' not in w and '  push:' not in w
+          assert '\\n    env:\\n' not in w, 'Job-level secret exposure forbidden'
+          assert w.count('secrets.MODAL_A_WEB_PASSWORD') == 1
+          assert w.count('secrets.MODAL_A_ADMIN_SECRET') == 1
+          assert 'MODAL_A_BOOTSTRAP_IDENTITY_PASS' in w
+          assert 'config_volume.commit()' in p
+          assert 'READY_MARKER' in p
+          assert 'bootstrap.ready' in p
+          assert 'config_volume = modal.Volume.from_name(' in p
+          assert 'config_volume.commit()' in p
+          assert '"admin_secret_hash": password_hash(admin_secret)' in p
+          assert 'config_volume.commit()' in p
+          print('A_BOOTSTRAP_GUARDS_STATIC_PASS')
+          PY
