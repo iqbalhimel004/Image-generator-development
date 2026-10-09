@@ -65,6 +65,7 @@ jobs:
           p = Path('migration/modal_a_bootstrap_config.py').read_text()
           assert '  workflow_dispatch:' in w
           assert 'BOOTSTRAP_IQBALHIMEL004' in w
+          assert "if: github.ref == 'refs/heads/main'" in w
           assert 'MODAL_B_TOKEN' not in w
           assert '  pull_request:' not in w and '  push:' not in w
           assert '\\n    env:\\n' not in w, 'Job-level secret exposure forbidden'
