@@ -1,0 +1,37 @@
+name: Modal A Launch Preflight (READ ONLY)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile and generate isolated A code without Modal access
+        run: |
+          python3 -m py_compile migration/modal_a_launch_preflight.py migration/build_modal_a_app.py
+          python3 migration/build_modal_a_app.py /tmp/aperture_studio_a.py
+          python3 -m py_compile /tmp/aperture_studio_a.py
+      - name: Configure A credentials only
+        env:
+          MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
+          MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "${MODAL_A_TOKEN_ID:-}" && test -n "${MODAL_A_TOKEN_SECRET:-}"
+          python3 -m pip install --quiet "modal==1.5.5"
+          umask 077
+          python3 tools/setup_profiles.py account-a
+      - name: Inspect independent A ownership and config read-only
+        env:
+          MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
+          MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
+        run: |
+          export MODAL_PROFILE=account-a
+          python3 migration/modal_a_launch_preflight.py

@@ -92,6 +92,15 @@ def make_source():
     code = substitute_once(code,
         '        if not _pbkdf2_verify((admin_secret or "").strip(), ADMIN_SECRET_HASH):',
         '        if not _pbkdf2_verify((admin_secret or "").strip(), _load_admin_hash()):')
+    # Modal A must refuse a named Secret with the wrong environment key.
+    # This modifies only the isolated generated A source; original stays intact.
+    gemini_legacy = 'modal.Secret.from_name("gemini-api-key")'
+    if code.count(gemini_legacy) != 2:
+        raise RuntimeError("A Gemini Secret usage changed unexpectedly")
+    code = code.replace(
+        gemini_legacy,
+        'modal.Secret.from_name("gemini-api-key", required_keys=["GEMINI_API_KEY"])',
+    )
     # No Modal B hostname, old password or legacy admin hash may survive.
     if 'image.iqbalsir.tech' in code:
         raise RuntimeError("B production domain still present in A source")

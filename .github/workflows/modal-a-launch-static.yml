@@ -1,0 +1,58 @@
+name: Modal A Launch Static Checks (NO MODAL ACCESS)
+on:
+  pull_request:
+    paths:
+      - 'migration/modal_a_launch_preflight.py'
+      - '.github/workflows/modal-a-launch-preflight.yml'
+      - '.github/workflows/modal-a-launch-static.yml'
+      - '.github/workflows/modal-a-first-deploy.yml'
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate A-isolation and compile
+        run: |
+          python3 -m py_compile migration/modal_a_launch_preflight.py migration/build_modal_a_app.py
+          python3 migration/build_modal_a_app.py /tmp/generated-a.py
+          python3 -m py_compile /tmp/generated-a.py
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path('migration/modal_a_launch_preflight.py').read_text()
+          w=Path('.github/workflows/modal-a-launch-preflight.yml').read_text()
+          assert '"iqbalhimel004"' in a
+          assert '"account-a"' in a
+          assert 'MODAL_B_TOKEN' not in a+w
+          assert 'modal deploy' not in w and 'modal run' not in w
+          assert 'create_if_missing=False' in a
+          assert "if: github.ref == 'refs/heads/main'" in w
+          assert 'workflow_dispatch:' in w and 'push:' not in w
+          assert 'MODAL_A_LAUNCH_IDENTITY_AND_CONFIG_PASS' in a
+          d=Path('.github/workflows/modal-a-first-deploy.yml').read_text()
+          assert "if: github.ref == 'refs/heads/main'" in d
+          assert 'DEPLOY_APERTURE_MODAL_A_ONLY' in d
+          assert 'MODAL_B_TOKEN' not in d
+          assert 'modal_a_launch_preflight.py' in d
+          assert 'gemini-api-key' in d
+          assert 'modal deploy --env main /tmp/aperture_modal_a_generated.py' in d
+          assert 'app/juggernaut_app.py' not in d
+          assert '  push:' not in d and '  pull_request:' not in d
+          assert "export MODAL_PROFILE=account-a" in d
+          assert "test \"$(modal profile current)\" = account-a" in d
+          generated=Path('/tmp/generated-a.py').read_text()
+          assert 'APP_NAME = "aperture-studio-modal-a"' in generated
+          assert "UI_PASSWORD = \"\"" in generated
+          assert "ADMIN_SECRET_HASH = \"\"" in generated
+          assert 'image.iqbalsir.tech' not in generated
+          assert generated.count('required_keys=["GEMINI_API_KEY"]') == 2
+          assert 'bootstrap.ready' in generated
+          assert 'return False  # A: missing/unreadable auth.json always denies login' in generated
+          assert 'admin_secret, _load_admin_hash()' in generated
+          print('MODAL_A_LAUNCH_STATIC_PASS=YES')
+          PY
