@@ -1,0 +1,37 @@
+name: Modal A Launch Static Checks (NO MODAL ACCESS)
+on:
+  pull_request:
+    paths:
+      - 'migration/modal_a_launch_preflight.py'
+      - '.github/workflows/modal-a-launch-preflight.yml'
+      - '.github/workflows/modal-a-launch-static.yml'
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate A-isolation and compile
+        run: |
+          python3 -m py_compile migration/modal_a_launch_preflight.py migration/build_modal_a_app.py
+          python3 migration/build_modal_a_app.py /tmp/generated-a.py
+          python3 -m py_compile /tmp/generated-a.py
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path('migration/modal_a_launch_preflight.py').read_text()
+          w=Path('.github/workflows/modal-a-launch-preflight.yml').read_text()
+          assert '"iqbalhimel004"' in a
+          assert '"account-a"' in a
+          assert 'MODAL_B_TOKEN' not in a+w
+          assert 'modal deploy' not in w and 'modal run' not in w
+          assert 'create_if_missing=False' in a
+          assert "if: github.ref == 'refs/heads/main'" in w
+          assert 'workflow_dispatch:' in w and 'push:' not in w
+          assert 'MODAL_A_LAUNCH_IDENTITY_AND_CONFIG_PASS' in a
+          print('MODAL_A_LAUNCH_STATIC_PASS=YES')
+          PY
