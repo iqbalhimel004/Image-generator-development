@@ -130,7 +130,6 @@ class ModalABootstrapTests(unittest.TestCase):
         self.assertEqual(snapshot, {p.name: p.read_bytes() for p in self.module.CONFIG_DIR.iterdir()})
 
     def test_partial_configuration_never_gets_marker(self):
-        self.module.CONFIG_DIR.mkdir()
         (self.module.CONFIG_DIR / "auth.json").write_text("partial")
         with self.assertRaisesRegex(RuntimeError, "already initialized"):
             self.invoke()
