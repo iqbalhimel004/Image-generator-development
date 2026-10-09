@@ -51,3 +51,10 @@ Thus, do not claim independent admin authentication merely because `admin.json` 
 - Tests cover successful fresh initialization, separate salted web/admin hashes, absence of plaintext passwords in config files, `0600` permissions, exact readiness marker, model registry, re-initialization rejection without changes, partial config refusal, malformed hash rejection and invalid credential rejection.
 - The test does not authenticate with Modal or perform a real network/Volume commit. No claim of live runtime validation or delivery of the deployed A application is made.
 - Next human prerequisite: create secure GitHub repository secrets `MODAL_A_WEB_PASSWORD` and `MODAL_A_ADMIN_SECRET` *out-of-band*, not in chat or workflow input. Do not create a Modal A config Volume, deploy, or merge this Draft until separately authorized.
+
+## 2026-10-10 bootstrap failed run and recovery fix (pending)
+- Workflow dispatch [run 37974889503](https://github.com/iqbalhimel004/Image-generator-development/actions/runs/37974889503) verified: A identity gate succeeded; remote function failed on `RuntimeError: Config mount is symlinked` before any config file writes. Modal can expose a Volume mount as a symlink; rejecting the mount itself was overrestrictive.
+- This PR accepts a real, accessible Volume directory even if its mount path is a symlink. It refuses to write if **any** file/entry already exists in the root. No deletion, cleanup or overwrite is performed.
+- The workflow permits an already-created `aperture-config` Volume only when its `created_by` is verified as `iqbalhimel004`. Remote initializer independently refuses any nonempty root. A failure after partial writes requires separate investigation and authorization.
+- The A-only app still requires a verified `bootstrap.ready` marker and fails closed if absent. No B changes or deployment.
+- Do not rerun the bootstrap until this fix has passed CI, has been merged with separate approval, and the operator again authorizes an A-only run.
