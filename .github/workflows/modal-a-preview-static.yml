@@ -1,0 +1,35 @@
+name: Modal A Preview Patch Offline CI
+on:
+  pull_request:
+    paths:
+      - 'migration/modal_a_preview_patch.py'
+      - 'migration/test_modal_a_preview_patch.py'
+      - '.github/workflows/modal-a-preview-static.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Generate and patch A-only app without Modal or deployment
+        run: |
+          set -euo pipefail
+          python3 migration/build_modal_a_app.py /tmp/aperture_modal_a_generated.py
+          python3 migration/modal_a_preview_patch.py /tmp/aperture_modal_a_generated.py
+          python3 -m py_compile /tmp/aperture_modal_a_generated.py
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path('/tmp/aperture_modal_a_generated.py').read_text()
+          assert 'APP_NAME = "aperture-studio-modal-a"' in a
+          assert 'image.iqbalsir.tech' not in a
+          assert '_large_preview = True  # Modal A gallery uses compact WebP at every resolution' in a
+          assert 'gallery_media = _preview_path' in a
+          assert 'format="WEBP"' in a
+          assert 'download_paths.append(' in a
+          print('MODAL_A_PREVIEW_PATCH_STATIC_PASS=YES')
+          PY
