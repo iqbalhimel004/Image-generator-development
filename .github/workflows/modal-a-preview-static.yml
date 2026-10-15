@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Run preview patch regression tests (no Modal access)
+        run: python3 -m unittest discover -s migration -p 'test_modal_a_preview_patch.py' -v
       - name: Generate and patch A-only app without Modal or deployment
         run: |
           set -euo pipefail
