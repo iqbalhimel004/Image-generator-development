@@ -5,6 +5,7 @@ on:
       - 'migration/modal_a_preview_patch.py'
       - 'migration/test_modal_a_preview_patch.py'
       - '.github/workflows/modal-a-preview-static.yml'
+      - '.github/workflows/modal-a-preview-fix-deploy.yml'
 permissions:
   contents: read
 jobs:
@@ -33,5 +34,14 @@ jobs:
           assert 'gallery_media = _preview_path' in a
           assert 'format="WEBP"' in a
           assert 'download_paths.append(' in a
+          d=Path('.github/workflows/modal-a-preview-fix-deploy.yml').read_text()
+          assert 'DEPLOY_MODAL_A_PREVIEW_FIX_ONLY' in d
+          assert "if: github.ref == 'refs/heads/main'" in d
+          assert 'MODAL_B_TOKEN' not in d and 'image.iqbalsir.tech' not in d
+          assert "python3 migration/modal_a_preview_patch.py /tmp/aperture_modal_a_generated.py" in d
+          assert "modal deploy --env main /tmp/aperture_modal_a_generated.py" in d
+          assert "created_by')!='iqbalhimel004'" in d
+          assert "gemini-api-key" in d
+          assert '  push:' not in d
           print('MODAL_A_PREVIEW_PATCH_STATIC_PASS=YES')
           PY
