@@ -40,7 +40,7 @@ class Tests(unittest.TestCase):
 
     def test_reject_changed_anchor(self):
         with self.assertRaises(RuntimeError):
-            patch.patch_source(self.src.replace("1500000", "1000000", 1))
+            patch.patch_source(self.src.replace(patch.OLD, patch.OLD.replace("1500000", "1000000"), 1))
 
 
 if __name__ == "__main__":
