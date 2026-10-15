@@ -1,0 +1,91 @@
+name: Modal A Gallery Preview Fix Deploy (MANUAL - A ONLY)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type DEPLOY_MODAL_A_PREVIEW_FIX_ONLY"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modal-a-first-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-a-preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Require A-only preview fix approval
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRMATION" = 'DEPLOY_MODAL_A_PREVIEW_FIX_ONLY'
+      - name: Offline preview source build and regression tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s migration -p 'test_modal_a_preview_patch.py' -v
+          python3 migration/build_modal_a_app.py /tmp/aperture_modal_a_generated.py
+          python3 migration/modal_a_preview_patch.py /tmp/aperture_modal_a_generated.py
+          python3 -m py_compile /tmp/aperture_modal_a_generated.py
+      - name: Verify A workspace, existing deployment, configuration and Gemini Secret
+        env:
+          MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
+          MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "${MODAL_A_TOKEN_ID:-}" && test -n "${MODAL_A_TOKEN_SECRET:-}"
+          python3 -m pip install --quiet 'modal==1.5.5'
+          umask 077
+          python3 tools/setup_profiles.py account-a
+          export MODAL_PROFILE=account-a
+          test "$(modal profile current)" = account-a
+          python3 - <<'PY'
+          import json
+          import subprocess
+          import modal
+          volumes=json.loads(subprocess.check_output(['modal','volume','list','--env','main','--json'],text=True))
+          secrets=json.loads(subprocess.check_output(['modal','secret','list','--env','main','--json'],text=True))
+          if not isinstance(volumes,list) or not isinstance(secrets,list):
+              raise SystemExit("A Volume or Secret metadata malformed")
+          for name in ('juggernaut-models','aperture-config'):
+              matching=[v for v in volumes if v.get('name')==name]
+              if len(matching)!=1 or matching[0].get('created_by')!='iqbalhimel004':
+                  raise SystemExit("Modal A Volume ownership not verified")
+          if not any(x.get('name')=='gemini-api-key' for x in secrets):
+              raise SystemExit("Modal A Gemini Secret missing")
+          config=modal.Volume.from_name('aperture-config', environment_name='main',create_if_missing=False)
+          marker=b''.join(config.read_file('bootstrap.ready'))
+          if marker!=b'modal-a-ready-v1\n':
+              raise SystemExit("Modal A readiness marker failed")
+          print("MODAL_A_PREVIEW_FIX_PREREQUISITES_PASS=YES")
+          PY
+          python3 - <<'PY'
+          import json
+          import subprocess
+          apps=json.loads(subprocess.check_output(['modal','app','list','--env','main','--json'],text=True))
+          if not isinstance(apps,list) or not any(
+              a.get('description') == 'aperture-studio-modal-a' and
+              a.get('state') == 'deployed' for a in apps):
+              raise SystemExit("Expected existing Modal A deployed app not verified")
+          print("MODAL_A_EXISTING_DEPLOYED_APP_VERIFIED=YES")
+          PY
+      - name: Deploy patched generated application to Modal A only
+        env:
+          MODAL_A_TOKEN_ID: ${{ secrets.MODAL_A_TOKEN_ID }}
+          MODAL_A_TOKEN_SECRET: ${{ secrets.MODAL_A_TOKEN_SECRET }}
+        run: |
+          set -euo pipefail
+          export MODAL_PROFILE=account-a
+          test "$(modal profile current)" = account-a
+          modal deploy --env main /tmp/aperture_modal_a_generated.py
