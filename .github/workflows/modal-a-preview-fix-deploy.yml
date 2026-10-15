@@ -66,7 +66,7 @@ jobs:
               raise SystemExit("Modal A Gemini Secret missing")
           config=modal.Volume.from_name('aperture-config', environment_name='main',create_if_missing=False)
           marker=b''.join(config.read_file('bootstrap.ready'))
-          if marker!=b'modal-a-ready-v1\\n':
+          if marker!=b'modal-a-ready-v1\n':
               raise SystemExit("Modal A readiness marker failed")
           print("MODAL_A_PREVIEW_FIX_PREREQUISITES_PASS=YES")
           PY
