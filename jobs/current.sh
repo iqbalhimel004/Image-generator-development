@@ -1,7 +1,7 @@
 # JOB 64: [B] Compact gallery previews. Keep Modal A's pinned source intact.
 set -euo pipefail
 export MODAL_PROFILE=account-b
-python3 -m pip install --quiet "gradio==5.49.1" fastapi pillow
+python3 -m pip install --quiet "modal==1.5.5" "gradio==5.49.1" fastapi pillow
 # Apply only in this runner. Restore the shared file even on test/deploy failure.
 git diff --quiet HEAD -- app/juggernaut_app.py
 git apply --check tools/modal_b_preview.patch
