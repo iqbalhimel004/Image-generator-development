@@ -1,0 +1,52 @@
+### run 51002475421 · Tue Dec 22 07:40:36 UTC 2026 · # JOB 64: [B] Compact gallery previews. Keep Modal A's pinned source intact.
+JUGGERNAUT_PREVIEW seed=42 original_bytes=1172023 preview_bytes=406014 preview=768x1024
+JUGGERNAUT_PREVIEW seed=42 original_bytes=1562294 preview_bytes=540922 preview=1024x1024
+JUGGERNAUT_PREVIEW seed=42 original_bytes=1952110 preview_bytes=676538 preview=1280x1024
+JUGGERNAUT_PREVIEW seed=42 original_bytes=4683824 preview_bytes=500766 preview=1280x960
+B gallery and byte-identical original PNG tests passed
+UI_BUILD_TEST PASS
+  got juggernaut_app.py -> /tmp/golden/stable-2026-12-22_07-40-57/juggernaut_app.py (277910 B)
+downloaded 1 files from juggernaut-models:/juggernaut_app.py
+uploaded /tmp/golden/stable-2026-12-22_07-40-57 -> juggernaut-backups:/golden/stable-2026-12-22_07-40-57
+  FILE            66  golden/stable-2026-12-22_07-40-57/RESTORE_POINT.txt
+  FILE        277910  golden/stable-2026-12-22_07-40-57/juggernaut_app.py
+╭─ Modal Deprecation Warning (2025-04-15) ─────────────────────────────────────╮
+│ <class 'juggernaut_app.BengaliTranslator'> uses a non-default constructor    │
+│ (__init__) method.                                                           │
+│ Custom constructors will not be supported in a a future version of Modal.    │
+│                                                                              │
+│ To parameterize classes, use dataclass-style modal.parameter() declarations  │
+│ instead,                                                                     │
+│ e.g.:                                                                        │
+│                                                                              │
+│                                                                              │
+│ class BengaliTranslator:                                                     │
+│     model_name: str = modal.parameter()                                      │
+│                                                                              │
+│ More information on class parameterization can be found here:                │
+│ https://modal.com/docs/guide/parametrized-functions                          │
+│                                                                              │
+│ Source:                                                                      │
+│ /home/runner/work/Image-generator-development/Image-generator-development/ap │
+│ p/juggernaut_app.py:457                                                      │
+│   @app.cls(                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────╯
+✓ Created objects.
+├── 🔨 Created mount 
+│   /home/runner/work/Image-generator-development/Image-generator-development/ap
+│   p/juggernaut_app.py
+├── 🔨 Created function remove_model_file.
+├── 🔨 Created function download_checkpoint.
+├── 🔨 Created web function web => 
+│   https://iqbal-himel018--juggernaut-ragnarok-web-web.modal.run
+├── 🔨 Created function _download_bn_en_translator.
+├── 🔨 Created function download_nmkd.
+├── 🔨 Created function Model.*.
+└── 🔨 Created function BengaliTranslator.*.
+✓ App deployed in 1.916s! 🎉
+
+View Deployment: 
+https://modal.com/apps/iqbal-himel018/main/deployed/juggernaut-ragnarok-web
+✓ Uploaded file 'app/juggernaut_app.py' to '/juggernaut_app.py'
+B preview deployment complete
+### exit=0
