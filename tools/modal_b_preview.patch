@@ -1,0 +1,164 @@
+--- a/app/juggernaut_app.py
++++ b/app/juggernaut_app.py
+@@ -3985,15 +3985,13 @@
+             _remember_originals(safe_session, download_paths)
+ 
+             result_img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+-            gallery_media = result_img
+-            if max(out_w, out_h) > 1280 or (out_w * out_h) > 1500000:
+-                preview = result_img.copy()
+-                preview.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+-                preview_path = _ip_os.path.join(
+-                    download_dir, f"preview_inpaint_seed-{used_seed}_{out_w}x{out_h}.webp"
+-                )
+-                preview.save(preview_path, format="WEBP", quality=82, method=4)
+-                gallery_media = preview_path
++            preview = result_img.copy()
++            preview.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
++            preview_path = _ip_os.path.join(
++                download_dir, f"preview_inpaint_seed-{used_seed}_{out_w}x{out_h}.webp"
++            )
++            preview.save(preview_path, format="WEBP", quality=82, method=4)
++            gallery_media = preview_path
+ 
+             seeds.append(str(used_seed))
+             gallery_items.append(
+@@ -4784,53 +4782,44 @@
+ 
+                     _remember_originals(_safe_session, download_paths)
+ 
+-                    gallery_media = image
+-
+-                    _large_preview = (
+-                        max(out_width, out_height) > 1280
+-                        or (out_width * out_height) > 1500000
+-                    )
+-
+-                    if _large_preview:
+-
+-                        _preview = image.copy()
+-
+-                        _preview.thumbnail(
+-                            (1280, 1280),
+-                            Image.Resampling.LANCZOS,
+-                        )
+-
+-                        _preview_name = (
+-                            f"preview_seed-{used_seed}_"
+-                            f"{out_width}x{out_height}.webp"
+-                        )
+-
+-                        _preview_path = _ui_os.path.join(
+-                            _download_dir,
+-                            _preview_name,
+-                        )
+-
+-                        _preview.save(
+-                            _preview_path,
+-                            format="WEBP",
+-                            quality=82,
+-                            method=4,
+-                        )
+-
+-                        gallery_media = _preview_path
+-
+-                        print(
+-                            "JUGGERNAUT_PREVIEW "
+-                            f"seed={used_seed} "
+-                            f"original_bytes={len(png_bytes)} "
+-                            f"preview_bytes="
+-                            f"{_ui_os.path.getsize(_preview_path)} "
+-                            f"preview={_preview.size[0]}x"
+-                            f"{_preview.size[1]}",
+-                            flush=True,
+-                        )
+-
+-                        _preview.close()
++                    _preview = image.copy()
++
++                    _preview.thumbnail(
++                        (1280, 1280),
++                        Image.Resampling.LANCZOS,
++                    )
++
++                    _preview_name = (
++                        f"preview_seed-{used_seed}_"
++                        f"{out_width}x{out_height}.webp"
++                    )
++
++                    _preview_path = _ui_os.path.join(
++                        _download_dir,
++                        _preview_name,
++                    )
++
++                    _preview.save(
++                        _preview_path,
++                        format="WEBP",
++                        quality=82,
++                        method=4,
++                    )
++
++                    gallery_media = _preview_path
++
++                    print(
++                        "JUGGERNAUT_PREVIEW "
++                        f"seed={used_seed} "
++                        f"original_bytes={len(png_bytes)} "
++                        f"preview_bytes="
++                        f"{_ui_os.path.getsize(_preview_path)} "
++                        f"preview={_preview.size[0]}x"
++                        f"{_preview.size[1]}",
++                        flush=True,
++                    )
++
++                    _preview.close()
+ 
+                     gallery_items.append(
+                         (
+@@ -5495,7 +5484,9 @@
+     img.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+     zoomBtn.textContent = scale <= 1.001 ? 'Fit' : Math.round(scale * 100) + '%';
+   }
++  var loadOriginal = null;
+   function setScale(s, e) {
++    if (s > 1 && loadOriginal) loadOriginal();
+     if (e && img && s > scale) {
+       var r = img.getBoundingClientRect();
+       var cx = e.clientX - (r.left + r.width / 2), cy = e.clientY - (r.top + r.height / 2);
+@@ -5517,10 +5508,17 @@
+     scale = 1; tx = 0; ty = 0;
+     img.src = th.src; apply();
+     title.textContent = (idx + 1) + ' / ' + t.length + (cap ? ' — ' + cap : '');
+-    foot.textContent = 'Loading original PNG…';
++    foot.textContent = 'Preview • Zoom for full resolution or download the original PNG';
++    var before = (downloadAnchor() || {}).href || '';
+     selectThumb(idx);
+     var token = ++origToken;
+-    var before = (downloadAnchor() || {}).href || '';
++    loadOriginal = function () {
++      loadOriginal = null;
++      foot.textContent = 'Loading original PNG…';
++      fetchForZoom(token, before);
++    };
++  }
++  function fetchForZoom(token, before) {
+     var tries = 0;
+     (function poll() {
+       if (token !== origToken) return;
+@@ -5533,7 +5531,7 @@
+           img.src = a.href;
+           foot.textContent = 'Original ' + probe.naturalWidth + '×' + probe.naturalHeight + ' px  •  wheel/click = zoom • drag = pan • ← → = prev/next • Esc = close';
+         };
+-        probe.onerror = function () { foot.textContent = 'Showing preview (original will download via the button)'; };
++        probe.onerror = function () { if (token !== origToken) return; foot.textContent = 'Showing preview (original will download via the button)'; };
+         probe.src = a.href;
+       } else if (tries++ < 20) { setTimeout(poll, 250); }
+       else { foot.textContent = 'Showing preview — use the Download button for the original PNG'; }
+@@ -5550,6 +5548,7 @@
+     show(i);
+   }
+   function close() {
++    ++origToken; loadOriginal = null;
+     if (!box) return; box.classList.remove('open'); document.body.style.overflow = '';
+     if (autoPreview) {
+       autoPreview = false;
